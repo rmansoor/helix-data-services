@@ -258,7 +258,22 @@ if ($Probes) {
   }
   # engine traces for one aggregate, to see why it does not fold
   $file = Join-Path $queries "probe-group-count.query.pq"
-  $trace = Mask (& $pqtest run-test -e $mez -q $file -p -foff -l all | Out-String)
+  $since = Get-Date
+  $ErrorActionPreference = "Continue"
+  $trace = Mask (& $pqtest run-test -e $mez -q $file -p -foff -l all 2>&1 | Out-String)
+  $ErrorActionPreference = "Stop"
+  Write-Host "---- files written by the traced run"
+  foreach ($d in @("$env:LOCALAPPDATA\Microsoft\pqtest", "$env:TEMP", "$sdk\tools", (Get-Location).Path)) {
+    if (Test-Path $d) {
+      Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $since } |
+        Select-Object -First 20 | ForEach-Object {
+          Write-Host "   $($_.FullName) ($($_.Length) bytes)"
+          if ($_.Length -lt 50MB -and $_.Extension -in ".log", ".txt", ".json", ".etl.txt") {
+            $trace += "`n" + (Mask (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue))
+          }
+        }
+    }
+  }
   $trace | Set-Content -Encoding UTF8 "$Root\logs\pqtest-trace.txt"
   Write-Host "---- PQTest trace (group count), lines about folding or SQL"
   $trace -split "`r?`n" | Where-Object { $_ -match "(?i)fold|sql|aggregat|exception|error|unsupported|not supported" } |
