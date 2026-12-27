@@ -36,6 +36,12 @@ public final class CallMiddleware implements FlightServerMiddleware {
   /** Headers the gRPC and HTTP/2 layers and the common clients send; never treated as options. */
   private static final Set<String> TRANSPORT = Set.of("user-agent", "content-type", "te", "authorization",
       "accept-encoding", "content-encoding", "traceparent", "tracestate", "baggage", "x-request-id", "cookie");
+  /**
+   * Settings of the clients themselves that some drivers forward as call headers; they mean nothing to the server and
+   * are ignored rather than refused. The Apache Arrow Flight SQL ODBC driver (27.0) sends every connection-string
+   * key it doesn't know itself as a header, including its own {@code chunkBufferCapacity} (CWDI-505).
+   */
+  static final Set<String> CLIENT_SETTINGS = Set.of("chunkbuffercapacity");
 
   private final Caller caller;
   private final String sessionToken;
@@ -99,7 +105,10 @@ public final class CallMiddleware implements FlightServerMiddleware {
       String address = peer == null ? "unknown" : peer;
       for (String name : headers.keys()) {
         String n = name.toLowerCase(Locale.ROOT);
-        if (n.equals(PeerAddress.HEADER) || n.startsWith(":") || n.startsWith("grpc-") || TRANSPORT.contains(n) || n.endsWith("-bin")) continue;
+        if (n.equals(PeerAddress.HEADER) || n.startsWith(":") || n.startsWith("grpc-") || TRANSPORT.contains(n) || n.endsWith("-bin")
+            || CLIENT_SETTINGS.contains(n)) {
+          continue;
+        }
         switch (n) {
           case "project" -> project = headers.get(name);
           case "max-rows" -> maxRows = parseMaxRows(headers.get(name));

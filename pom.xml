@@ -17,6 +17,7 @@
     <module>engine</module>
     <module>flight</module>
     <module>tray</module>
+    <module>sandbox</module>
   </modules>
 
   <licenses>
