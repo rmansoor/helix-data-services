@@ -16,6 +16,7 @@
     <module>pushdown</module>
     <module>engine</module>
     <module>flight</module>
+    <module>tray</module>
   </modules>
 
   <licenses>
