@@ -132,6 +132,10 @@
                 <excludes>
                   <!-- compile-time annotations only -->
                   <exclude>com.google.code.findbugs:jsr305</exclude>
+                  <exclude>net.jcip:jcip-annotations</exclude>
+                  <!-- Bouncy Castle (7,500 classes) serves Arrow's own key-store handling, which this driver doesn't use:
+                       it trusts certificates through the JDK (trust store or PEM). ShadedJarIT connects without it. -->
+                  <exclude>org.bouncycastle:*</exclude>
                 </excludes>
               </artifactSet>
               <shadedArtifactAttached>false</shadedArtifactAttached>
@@ -181,6 +185,14 @@
                 </transformer>
               </transformers>
               <relocations>
+                <relocation>
+                  <pattern>org.joou</pattern>
+                  <shadedPattern>${shade.prefix}.org.joou</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.objectweb.asm</pattern>
+                  <shadedPattern>${shade.prefix}.org.objectweb.asm</shadedPattern>
+                </relocation>
                 <relocation>
                   <pattern>org.apache.arrow</pattern>
                   <shadedPattern>${shade.prefix}.org.apache.arrow</shadedPattern>
