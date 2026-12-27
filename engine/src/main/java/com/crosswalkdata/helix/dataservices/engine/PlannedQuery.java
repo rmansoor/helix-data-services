@@ -1,0 +1,68 @@
+package com.crosswalkdata.helix.dataservices.engine;
+
+import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
+import java.util.List;
+import org.apache.calcite.rel.type.RelDataType;
+
+/**
+ * A planned, cacheable query: the executor SQL, the parameter and result types, and one scan per service.
+ *
+ * @param sql            the client's SQL
+ * @param duckSql        the whole query for the executor; service scans are its relations
+ * @param duckParamOrder for each executor parameter (in order), the index of the client parameter it binds
+ * @param parameterType  client parameter types
+ * @param resultType     result column names and types (results are cast to them)
+ * @param scans          one scan per service
+ * @param logicalPlan    Calcite's optimised logical plan
+ * @param explainOnly    true for {@code EXPLAIN ...}: execution returns the plan text
+ * @param catalogVersion the catalog version the plan was made against
+ * @param planNanos      planning time
+ */
+public record PlannedQuery(String sql, String duckSql, List<Integer> duckParamOrder, RelDataType parameterType,
+                           RelDataType resultType, List<ScanPlan> scans, String logicalPlan, boolean explainOnly,
+                           long catalogVersion, long planNanos) {
+
+  /**
+   * One scan the executor starts: one per service per query, even when the query reads the service several times
+   * (then {@code readOnce} is true and the executor SQL reads it through a MATERIALIZED CTE).
+   *
+   * @param relation       the name the executor SQL uses
+   * @param sourceRelation the name the Arrow stream is registered under
+   */
+  public record ScanPlan(ServiceCatalog.Entry service, String relation, String sourceRelation, ScanRequest request,
+                         int references, List<String> notPushed) {
+    public boolean readOnce() {
+      return references > 1;
+    }
+  }
+
+  /** The Arrow schema of the result: the plan text for EXPLAIN, else the declared result types. */
+  public org.apache.arrow.vector.types.pojo.Schema resultSchema() {
+    if (explainOnly) {
+      return new org.apache.arrow.vector.types.pojo.Schema(List.of(org.apache.arrow.vector.types.pojo.Field.nullable(
+          "PLAN", org.apache.arrow.vector.types.pojo.ArrowType.Utf8.INSTANCE)));
+    }
+    return ArrowTypes.resultSchema(resultType);
+  }
+
+  public int parameterCount() {
+    return parameterType.getFieldCount();
+  }
+
+  /** The plan, what each scan is asked for and what is not pushed, and the executor SQL. */
+  public String explain() {
+    StringBuilder b = new StringBuilder();
+    b.append("-- logical plan\n").append(logicalPlan);
+    for (ScanPlan s : scans) {
+      b.append("-- scan ").append(s.service().definition().qualifiedName()).append(" as ").append(s.relation())
+          .append(s.readOnce() ? " (read once, used " + s.references() + " times)" : "")
+          .append("\n   columns: ").append(s.request().columns())
+          .append("\n   pushed filters: ").append(s.request().filters().isEmpty() ? "-" : s.request().filters())
+          .append("\n   pushed limit: ").append(s.request().limit() == null ? "-" : s.request().limit())
+          .append("\n   not pushed: ").append(s.notPushed().isEmpty() ? "-" : String.join("; ", s.notPushed()))
+          .append('\n');
+    }
+    b.append("-- executor SQL\n").append(duckSql).append('\n');
+    return b.toString();
+  }
+}

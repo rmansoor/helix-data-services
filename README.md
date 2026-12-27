@@ -50,6 +50,7 @@ Every third-party dependency must be Apache-2.0, MIT or BSD compatible (see the 
 | Module | Story | What it holds |
 |---|---|---|
 | `catalog` | CWDI-490 | Published service definitions (`.hds` files), the pipeline-to-SQL type mapping, publish and unpublish, the admin-managed project list, and the in-memory catalog that answers metadata calls without loading pipelines. |
+| `engine` | CWDI-491 | The query engine: Calcite parses, validates and plans; push-down asks each service scan for only the columns, filters and limit it needs; a warm, locked-down DuckDB instance per admission slot runs the whole query over the Arrow scans with memory, thread and spill limits. Cancel, timeouts, plan cache, EXPLAIN. |
 
 ## Build
 
@@ -58,3 +59,4 @@ mvn -B verify
 ```
 
 Java 21. Tests that use Arrow need `--add-opens=java.base/java.nio=ALL-UNNAMED`; the parent pom sets it for Surefire.
+The 50 M-row engine test runs only on request: `mvn -pl engine -am test -Dtest=BigQueryTest -Dhds.big=true -Dsurefire.failIfNoSpecifiedTests=false`.
