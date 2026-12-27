@@ -1,0 +1,11 @@
+Helix Data Services
+Copyright 2026 CrossWalk Data
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product will include software developed at The Apache Software Foundation (https://www.apache.org/):
+Apache Calcite and Apache Arrow (Apache License, Version 2.0).
+
+Third-party components and their licences are listed in the software bill of materials (SBOM) shipped with each
+release. Where a component is offered under a choice of licences (for example JTS: EPL-2.0 or EDL-1.0), the
+permissive option (EDL-1.0) is the one used.
