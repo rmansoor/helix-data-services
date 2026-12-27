@@ -50,13 +50,25 @@ Previews run the service's pipeline, as any query does.
 
 ## Query folding
 
-Filters, column choices, sorts, Top N, grouping with sums, counts, minimums and maximums, and joins between services
-fold into SQL. Helix then pushes what it can into the pipeline. Right-click a step and choose **View Native Query** to
-see the SQL.
+These steps fold into SQL:
+
+- filters, column choices, sorts, Top N, distinct rows and joins between services;
+- grouping with sum, average, minimum, maximum and count;
+- row counts;
+- standard functions: date parts (year, month, day, quarter, week, day of year), `Text.Length`, `Text.Lower`,
+  `Text.Upper`, `Text.Replace`, `Number.Abs`, `Number.Mod`, `Number.Power` and `Number.Sqrt`.
+
+Helix then pushes what it can into the pipeline. Right-click a step and choose **View Native Query** to see the SQL.
+`SUM` and `AVG` stay exact on decimal columns.
 
 Steps that don't fold are applied by Power BI after the rows arrive (Import), or refused (DirectQuery). In this first
-version, the date and text functions beyond SQL-92 do not fold, for example `Date.Year` and `Text.Start`. Use them on
-small results, or put them in the pipeline.
+version these don't fold:
+
+- `Text.Contains`, `Text.StartsWith`, `Text.EndsWith`, `Text.Start` and `Text.End`;
+- `Number.Round`: Power Query rounds half to even, SQL rounds half away from zero;
+- `Date.DayOfWeek`: the weeks start on different days.
+
+Use them on small results, or put them in the pipeline.
 
 **Native SQL:** `Value.NativeQuery(Helix.Contents("server"){[Name = "main"]}[Data], "SELECT ...")`. Steps after
 it still fold.

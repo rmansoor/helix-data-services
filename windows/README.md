@@ -48,3 +48,20 @@ plan).
 | `Remove-Item -Recurse C:\HelixSandbox` | Remove everything (stop the sandbox first; uninstall the driver in Apps) |
 
 The sign-ins are in `C:\HelixSandbox\conf\sandbox.properties`, readable only by you, SYSTEM and Administrators.
+
+## CWDI-504: Power BI
+
+In **Windows PowerShell, as Administrator**:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+Invoke-WebRequest https://raw.githubusercontent.com/rmansoor/helix-data-services/<commit>/windows/setup-powerbi-test.ps1 -OutFile setup-powerbi-test.ps1
+.\setup-powerbi-test.ps1 -Ref <commit>
+```
+
+It runs `setup-odbc-test.ps1 -SkipOdbc -SkipChecks` (the sandbox), trusts the sandbox certificate in
+`Cert:\LocalMachine\Root`, builds `Helix.mez` into `Documents\Power BI Desktop\Custom Connectors`, and checks the
+connector with PQTest from `Microsoft.PowerQuery.SdkTools` 2.160.2 (nuget.org, pinned SHA-512). The report is
+`C:\HelixSandbox\logs\powerbi-check.txt`. `-Probes` adds folding probes; `-RemoveCertificate` undoes the trust and
+stops the sandbox. The sandbox prints every SQL statement it receives to `C:\HelixSandbox\logs\sandbox.out.log`.
+Power BI Desktop is installed by hand; then follow `checklist-CWDI-504.md`.
