@@ -41,6 +41,6 @@ Releases need the owner's yes, as for the other Helix plugins.
 
 ## Licence
 
-TODO: the licence is not chosen yet; the repository owner decides. Until then, no licence is granted.
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Every third-party dependency must be Apache-2.0, MIT or BSD compatible (see the licence table on the spike result page).

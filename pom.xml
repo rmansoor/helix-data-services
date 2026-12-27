@@ -12,6 +12,13 @@
 
   <!-- Modules (engine, Flight SQL endpoint, thin JDBC driver, plugin) arrive with their stories (CWDI-490 onwards). -->
 
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
