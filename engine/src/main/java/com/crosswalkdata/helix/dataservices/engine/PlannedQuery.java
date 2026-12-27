@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
 import java.util.List;
 import org.apache.calcite.rel.type.RelDataType;
@@ -28,9 +30,11 @@ public record PlannedQuery(String sql, String duckSql, List<Integer> duckParamOr
    *
    * @param relation       the name the executor SQL uses
    * @param sourceRelation the name the Arrow stream is registered under
+   * @param rootRowForRow  only projections and fully pushed filters lie between this scan and the query result, so a
+   *                       client's max rows can be pushed to the scan as a limit
    */
   public record ScanPlan(ServiceCatalog.Entry service, String relation, String sourceRelation, ScanRequest request,
-                         int references, List<String> notPushed) {
+                         int references, List<String> notPushed, boolean rootRowForRow) {
     public boolean readOnce() {
       return references > 1;
     }
@@ -59,6 +63,9 @@ public record PlannedQuery(String sql, String duckSql, List<Integer> duckParamOr
           .append("\n   columns: ").append(s.request().columns())
           .append("\n   pushed filters: ").append(s.request().filters().isEmpty() ? "-" : s.request().filters())
           .append("\n   pushed limit: ").append(s.request().limit() == null ? "-" : s.request().limit())
+          .append(s.rootRowForRow() ? " (a client's max rows is also pushed)" : "")
+          .append("\n   pipeline parameters: ").append(s.request().parameters().isEmpty() ? "-"
+              : s.request().parameters())
           .append("\n   not pushed: ").append(s.notPushed().isEmpty() ? "-" : String.join("; ", s.notPushed()))
           .append('\n');
     }

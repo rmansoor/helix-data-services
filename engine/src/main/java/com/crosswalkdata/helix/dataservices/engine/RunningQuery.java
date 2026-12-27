@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -33,6 +35,7 @@ public final class RunningQuery implements AutoCloseable {
   private final ExecutorPool.Lease lease;
   private final BufferAllocator allocator;
   private final int batchRows;
+  private final long maxRows;
   private final Map<String, ServiceScan> scans = new LinkedHashMap<>();
   private final List<ArrowArrayStream> streams = new ArrayList<>();
   private final AtomicLong maxSpillBytes = new AtomicLong();
@@ -49,7 +52,8 @@ public final class RunningQuery implements AutoCloseable {
   private final Object stopLock = new Object();
 
   RunningQuery(PlannedQuery plan, List<Object> params, ExecutorPool.Lease lease, BufferAllocator allocator,
-               int batchRows) {
+               int batchRows, long maxRows) {
+    this.maxRows = maxRows;
     this.plan = plan;
     this.params = params;
     this.lease = lease;
@@ -57,7 +61,15 @@ public final class RunningQuery implements AutoCloseable {
     this.batchRows = batchRows;
   }
 
-  void addScan(String relation, ServiceScan scan) {
+  /** The scan request each scan was started with (after parameters and max rows). */
+  private final Map<String, ScanRequest> requests = new LinkedHashMap<>();
+
+  public Map<String, ScanRequest> requests() {
+    return requests;
+  }
+
+  void addScan(String relation, ScanRequest request, ServiceScan scan) {
+    requests.put(relation, request);
     scans.put(relation, scan);
   }
 
@@ -100,7 +112,8 @@ public final class RunningQuery implements AutoCloseable {
           Data.exportArrayStream(allocator, scan.reader(), stream);
           lease.connection.registerArrowStream(sp.sourceRelation(), stream);
         }
-        statement = lease.connection.prepareStatement(plan.duckSql());
+        statement = lease.connection.prepareStatement(maxRows > 0 ? plan.duckSql() + "\nLIMIT " + maxRows
+            : plan.duckSql());
         try {
           for (int i = 0; i < plan.duckParamOrder().size(); i++) {
             statement.setObject(i + 1, toJdbc(params.get(plan.duckParamOrder().get(i))));

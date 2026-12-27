@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
 import java.io.IOException;
 import org.apache.arrow.memory.BufferAllocator;

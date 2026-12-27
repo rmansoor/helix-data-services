@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigDecimal;

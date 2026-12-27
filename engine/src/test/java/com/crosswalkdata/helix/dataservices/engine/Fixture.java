@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import com.crosswalkdata.helix.dataservices.catalog.FileSystemDefinitionStore;
 import com.crosswalkdata.helix.dataservices.catalog.PipelineField;
 import com.crosswalkdata.helix.dataservices.catalog.PipelineField.PipelineFieldType;
