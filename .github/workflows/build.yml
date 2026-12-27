@@ -1,7 +1,7 @@
 name: build
 
 # Builds and tests Helix Data Services on every pull request and every push to main. Everything it needs is public,
-# so no secret is used.
+# so no secret is used. release.yml builds through here with the version it releases.
 
 on:
   push:
@@ -9,6 +9,16 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build (X.Y.Z[-pre]); written into VERSION and the poms first
+        type: string
+        default: ''
+    outputs:
+      version:
+        description: The version built
+        value: ${{ jobs.build.outputs.version }}
 
 permissions:
   contents: read
@@ -21,6 +31,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -31,13 +43,19 @@ jobs:
 
       # VERSION is the single source of truth (semantic versioning). main always carries X.Y.Z-SNAPSHOT; only a
       # release commit carries X.Y.Z. Fails when a pom disagrees with VERSION (fix: scripts/version.sh sync).
+      # A release passes the version it releases (release.yml).
       - name: Version
+        id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
+          [ -z "$RELEASE_VERSION" ] || scripts/version.sh set "$RELEASE_VERSION" >/dev/null
           version=$(scripts/version.sh check)
           case "$version" in
             *-SNAPSHOT) echo "version $version" ;;
-            *) echo "::error::$version is not a SNAPSHOT; releases are cut by a release workflow, not by a push"; exit 1 ;;
+            *) [ -n "$RELEASE_VERSION" ] || { echo "::error::$version is not a SNAPSHOT; releases are cut by release.yml, not by a push"; exit 1; } ;;
           esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and test
         run: mvn -B -ntp verify
@@ -55,3 +73,23 @@ jobs:
           print(line)
           open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(line + '\n')
           PY
+
+      # The driver jar as the release ships it: helix-jdbc-X.Y.Z.jar, its checksum and short build notes.
+      - name: Driver jar, checksum and build notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp "jdbc/target/helix-jdbc-$VERSION.jar" dist/
+          (cd dist && sha256sum "helix-jdbc-$VERSION.jar" > "helix-jdbc-$VERSION.jar.sha256")
+          {
+            printf '| Built from | |\n|---|---|\n| helix-data-services | %s (%s) |\n| Java | 21 |\n' "$VERSION" "$GITHUB_SHA"
+            printf '\nhelix-jdbc-%s.jar SHA-256: `%s`\n' "$VERSION" "$(cut -d' ' -f1 "dist/helix-jdbc-$VERSION.jar.sha256")"
+          } > dist/build-info.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helix-data-services-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error

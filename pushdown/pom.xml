@@ -9,6 +9,11 @@
     <version>0.1.0-SNAPSHOT</version>
   </parent>
   <artifactId>helix-data-services-pushdown</artifactId>
+
+  <properties>
+    <!-- only the parent pom and helix-jdbc are published (release.yml) -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
   <name>Helix Data Services: push-down</name>
   <description>Scan requests, publish-time lineage analysis and the worker-side rewrite of source steps (CWDI-493).
     No planner or executor inside: Tray workers use it.</description>
