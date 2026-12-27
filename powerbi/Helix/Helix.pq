@@ -179,8 +179,9 @@ NativeQuery = (ctx as record, query as text) as table =>
             Type = [Type = ColumnType(Record.FieldOrDefault(native, [TypeName], "VARCHAR"),
                 if [IsNullable] then "YES" else "NO", null, null, null), Optional = false]
         ]),
-        resultType = type table Type.ForRecord(
-            Record.FromList(List.Transform(fields, each [Type]), List.Transform(fields, each [Name])), false)
+        row = Type.ForRecord(
+            Record.FromList(List.Transform(fields, each [Type]), List.Transform(fields, each [Name])), false),
+        resultType = type table row
     in
         ctx[Generator]([Kind = "FromQuery", Query = [Kind = "Verbatim", Query = query], Alias = "native"], resultType, []);
 
