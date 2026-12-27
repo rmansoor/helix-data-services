@@ -1,0 +1,77 @@
+name: nightly-workloads
+
+# The design's workloads W1-W9 (design 14, CWDI-514) every night on main, on generated 1 M and 10 M row data, against
+# the engine and the Flight SQL endpoint. A missed target fails the run. Each run adds its numbers to a trend history,
+# kept as this workflow's artifact (the previous run's history is downloaded and extended), with a summary table and
+# a chart on the run's page. Nothing is pushed to the repository; the only token used is the run's own (actions: read
+# to fetch the previous history).
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly-workloads
+  cancel-in-progress: false
+
+jobs:
+  workloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Central only: the engine and endpoint modules need no Helix server packages.
+      - name: Run W1-W9
+        id: bench
+        continue-on-error: true
+        run: |
+          mvn -B -ntp -pl flight -am test -Dtest=WorkloadsBench -Dsurefire.failIfNoSpecifiedTests=false \
+            -Dhds.bench=true -Dhds.bench.out="$PWD/bench/result.json" -Dhds.bench.commit="$GITHUB_SHA"
+
+      - name: Previous history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p previous
+          for id in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly-workloads.yml --branch main \
+                        --limit 30 --json databaseId,status --jq '.[] | select(.status=="completed") | .databaseId'); do
+            if gh run download "$id" --repo "$GITHUB_REPOSITORY" --name workloads-history --dir previous 2>/dev/null; then
+              echo "history from run $id"
+              break
+            fi
+          done
+          ls -l previous || true
+
+      - name: Trend
+        if: ${{ hashFiles('bench/result.json') != '' }}
+        run: |
+          args=(--run bench/result.json --out trend)
+          [ -f previous/history.json ] && args+=(--history previous/history.json)
+          python3 -I scripts/bench_trend.py "${args[@]}"
+          cp bench/result.json trend/
+          cat trend/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the history
+        if: ${{ hashFiles('trend/history.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: workloads-history
+          path: trend/
+          retention-days: 90
+
+      - name: Fail on a missed target
+        if: ${{ steps.bench.outcome != 'success' }}
+        run: |
+          echo "::error::a workload missed its target or failed; see the summary"
+          exit 1
