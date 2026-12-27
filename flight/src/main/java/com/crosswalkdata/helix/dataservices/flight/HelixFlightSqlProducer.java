@@ -416,7 +416,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
         : Duration.ofMillis(Math.max(1, deadline.timeRemaining(TimeUnit.MILLISECONDS)));
     RunningQuery rq;
     try {
-      rq = engine.execute(plan, params, allocator, timeout, m.maxRows());
+      rq = engine.execute(plan, params, allocator, timeout, m.maxRows(), m.caller().user());
     } catch (EngineException e) {
       listener.error(FlightErrors.from(e));
       return;

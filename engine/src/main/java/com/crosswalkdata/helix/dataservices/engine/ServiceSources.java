@@ -15,4 +15,13 @@ public interface ServiceSources {
    * before execution starts, and cancel must already work while a source is starting.
    */
   ServiceScan open(ServiceCatalog.Entry service, ScanRequest request, BufferAllocator allocator) throws IOException;
+
+  /**
+   * As {@link #open(ServiceCatalog.Entry, ScanRequest, BufferAllocator)}, for a query of {@code user}: the scan counts
+   * as theirs in the workers' fair sharing (CWDI-492). Sources that don't share workers ignore the user.
+   */
+  default ServiceScan open(ServiceCatalog.Entry service, ScanRequest request, BufferAllocator allocator, String user)
+      throws IOException {
+    return open(service, request, allocator);
+  }
 }

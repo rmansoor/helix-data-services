@@ -89,6 +89,12 @@ public final class QueryEngine implements AutoCloseable {
    */
   public RunningQuery execute(PlannedQuery plan, List<Object> params, BufferAllocator allocator, Duration timeout,
                               long maxRows) throws IOException, SQLException {
+    return execute(plan, params, allocator, timeout, maxRows, null);
+  }
+
+  /** As {@link #execute(PlannedQuery, List, BufferAllocator, Duration, long)}, for a query of {@code user}. */
+  public RunningQuery execute(PlannedQuery plan, List<Object> params, BufferAllocator allocator, Duration timeout,
+                              long maxRows, String user) throws IOException, SQLException {
     if (maxRows < 0) throw new EngineException("HDS-SQL-PARAMETERS", "max rows cannot be negative");
     if (params.size() != plan.parameterCount()) {
       throw new EngineException("HDS-SQL-PARAMETERS", "the query has " + plan.parameterCount()
@@ -116,7 +122,8 @@ public final class QueryEngine implements AutoCloseable {
             && (request.limit() == null || request.limit() > maxRows)) {
           request = request.withLimit(maxRows);
         }
-        rq.addScan(sp.relation(), request, sources.open(sp.service(), request, allocator));
+        rq.addScan(sp.relation(), request, user == null ? sources.open(sp.service(), request, allocator)
+            : sources.open(sp.service(), request, allocator, user));
       }
       rq.startSpillMonitor(timer);
       return rq;
