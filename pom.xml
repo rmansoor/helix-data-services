@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.crosswalkdata.helix</groupId>
+  <artifactId>helix-data-services-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>Helix Data Services</name>
+  <description>Query pipeline output with SQL: Calcite planning, DuckDB execution, Arrow Flight SQL (CWDI-487).</description>
+
+  <!-- Modules (engine, Flight SQL endpoint, thin JDBC driver, plugin) arrive with their stories (CWDI-490 onwards). -->
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+</project>

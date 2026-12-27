@@ -1,0 +1,57 @@
+name: build
+
+# Builds and tests Helix Data Services on every pull request and every push to main. Everything it needs is public,
+# so no secret is used.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # VERSION is the single source of truth (semantic versioning). main always carries X.Y.Z-SNAPSHOT; only a
+      # release commit carries X.Y.Z. Fails when a pom disagrees with VERSION (fix: scripts/version.sh sync).
+      - name: Version
+        run: |
+          version=$(scripts/version.sh check)
+          case "$version" in
+            *-SNAPSHOT) echo "version $version" ;;
+            *) echo "::error::$version is not a SNAPSHOT; releases are cut by a release workflow, not by a push"; exit 1 ;;
+          esac
+
+      - name: Build and test
+        run: mvn -B -ntp verify
+
+      - name: Test results
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          t = f = e = s = 0
+          for p in glob.glob('**/target/surefire-reports/TEST-*.xml', recursive=True):
+              r = ET.parse(p).getroot()
+              t += int(r.get('tests', 0)); f += int(r.get('failures', 0)); e += int(r.get('errors', 0)); s += int(r.get('skipped', 0))
+          line = f'{t} tests, {f} failures, {e} errors, {s} skipped'
+          print(line)
+          open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(line + '\n')
+          PY
