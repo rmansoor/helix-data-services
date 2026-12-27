@@ -28,6 +28,10 @@ import org.apache.arrow.memory.BufferAllocator;
  * </pre>
  */
 public final class QueryEngine implements AutoCloseable {
+  /** The SQL clients send, at DEBUG (JUL FINE) on this logger; the sandbox can show it with --log-sql. */
+  public static final String SQL_LOGGER = "com.crosswalkdata.helix.dataservices.sql";
+  private static final System.Logger SQL_LOG = System.getLogger(SQL_LOGGER);
+
   private final ServiceCatalog catalog;
   private final ServiceSources sources;
   private final EngineSettings settings;
@@ -67,6 +71,7 @@ public final class QueryEngine implements AutoCloseable {
 
   /** Parses, validates and plans; the result and parameter types are known from here on. */
   public PlannedQuery prepare(String sql, QueryContext ctx) {
+    SQL_LOG.log(System.Logger.Level.DEBUG, "SQL in project {0}: {1}", ctx.defaultProject(), sql);
     return planner.plan(sql, ctx);
   }
 

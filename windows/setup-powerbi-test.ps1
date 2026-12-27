@@ -183,13 +183,15 @@ $q.nav = Query "navigation" 'let names = List.Sort(Main[Name]), projects = Sourc
 $script:anyQuery = $q.nav
 $q.filter = Query "filter" 'let n = Table.RowCount(Table.SelectRows(Orders, each [region] = "North" and [order_date] >= #date(2024, 1, 1))) in
       if n = 98951 then "North since 2024: " & Text.From(n) & " rows" else error ("expected 98951, got " & Text.From(n))'
-$q.group = Query "group" 'let g = Table.Group(Orders, {"region"}, {{"n", each Table.RowCount(_), Int64.Type}}),
+$q.group = Query "group" 'let g = Table.Buffer(Table.Group(Orders, {"region"}, {{"n", each Table.RowCount(_), Int64.Type}})),
       total = List.Sum(g[n]), nulls = Table.SelectRows(g, each [region] = null){0}[n] in
       if Table.RowCount(g) = 6 and total = 1000000 and nulls = 10309 then "6 regions, 1,000,000 rows, 10,309 without a region"
       else error ("groups " & Text.From(Table.RowCount(g)) & ", total " & Text.From(total) & ", null " & Text.From(nulls))'
-$q.top = Query "top" 'let t = Table.FirstN(Table.Sort(Table.SelectColumns(Orders, {"order_id", "amount"}), {{"amount", Order.Descending}, {"order_id", Order.Ascending}}), 5) in
-      if Table.RowCount(t) = 5 and t{0}[amount] >= t{4}[amount] then "top 5 by amount: " & Text.Combine(List.Transform(t[amount], Text.From), ", ")
-      else error "wrong top 5"'
+$q.top = Query "top" 'let t = Table.Buffer(Table.FirstN(Table.Sort(Table.SelectColumns(Orders, {"order_id", "amount"}), {{"amount", Order.Descending}, {"order_id", Order.Ascending}}), 5)),
+      amounts = List.Transform(t[amount], Text.From), largest = Table.Buffer(Table.Group(Orders, {}, {{"m", each List.Max([amount]), type number}})){0}[m] in
+      if Table.RowCount(t) = 5 and t{0}[amount] = largest and t[amount] = List.Sort(t[amount], Order.Descending)
+      then "top 5 by amount: " & Text.Combine(amounts, ", ")
+      else error ("wrong top 5: " & Text.Combine(amounts, ", ") & "; largest " & Text.From(largest))'
 $q.types = Query "types" 'let t = Main{[Name = "type_samples"]}[Data], r2 = t{[id = 2]}, r3 = t{[id = 3]}, r4 = t{[id = 4]},
       checks = {
         {"label", r2[label] = "Z#(00FC)rich #(2013) #(6771)#(4EAC) #(2013) #(0395)#(03BB)#(03BB)#(03AC)#(03B4)#(03B1)"},
@@ -228,7 +230,7 @@ Set-Credential "UsernamePassword" @{ USERNAME = "viewer"; PASSWORD = $creds["use
 Check "permissions: viewer sees only customers" $q.viewer
 
 Set-Credential "UsernamePassword" @{ USERNAME = "analyst"; PASSWORD = "not-the-password" }
-Check "wrong password refused" $q.customers -ExpectError "HDS-SIGNIN"
+Check "wrong password refused (Power BI asks for credentials again)" $q.customers -ExpectError "credentials provided for the Helix source are invalid"
 
 # leave no sign-in behind in PQTest's store
 & $pqtest delete-credential -e $mez -q $q.nav -p | Out-Null

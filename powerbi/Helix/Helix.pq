@@ -118,9 +118,14 @@ GetServices = (ctx as record, project as text) as table =>
         withItemName = Table.AddColumn(withKind, "ItemName", each "View", type text),
         withLeaf = Table.AddColumn(withItemName, "IsLeaf", each true, type logical),
         nav = ToNavigationTable(withLeaf, {"Name"}, "Name", "Data", "ItemKind", "ItemName", "IsLeaf"),
-        withNative = Table.View(nav, [
+        withNative = Table.View(null, [
+            GetType = () => Value.Type(nav),
+            GetRows = () => nav,
             OnNativeQuery = (query, parameters, options) =>
-                if parameters <> null and not Record.FieldCount(parameters) = 0 then ... else NativeQuery(ctx, query)
+                if parameters <> null and Record.FieldCount(parameters) > 0 then
+                    ...
+                else
+                    try NativeQuery(ctx, query) catch (e) => error Table.ViewError(e)
         ])
     in
         withNative;

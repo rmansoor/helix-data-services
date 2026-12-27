@@ -152,7 +152,7 @@ if (Test-Path `$pidFile) { Write-Host "already running (pid `$(Get-Content `$pid
   -RedirectStandardOutput "$Root\logs\sandbox.out.log" -RedirectStandardError "$Root\logs\sandbox.err.log" ``
   -ArgumentList @("-Xmx2g", "--add-opens=java.base/java.nio=ALL-UNNAMED", "-jar", "$server\$jarName",
     "--cert", "$Root\conf\server.crt", "--key", "$Root\conf\server.key", "--credentials", "$Root\conf\sandbox.properties",
-    "--host", "127.0.0.1", "--port", "$Port", "--orders", "$Orders", "--work", "$Root\work")
+    "--host", "127.0.0.1", "--port", "$Port", "--orders", "$Orders", "--work", "$Root\work", "--log-sql", "true")
 Set-Content `$pidFile `$p.Id
 Write-Host "sandbox started (pid `$(`$p.Id)); log: $Root\logs\sandbox.out.log"
 "@ | Set-Content "$Root\start-sandbox.ps1"
