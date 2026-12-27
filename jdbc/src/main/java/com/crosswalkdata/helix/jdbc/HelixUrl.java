@@ -25,9 +25,9 @@ public record HelixUrl(String host, int port, Map<String, String> options) {
   public static final int DEFAULT_PORT = 32010;
 
   /** Every option, with what it does (also {@link java.sql.Driver#getPropertyInfo}). */
-  public static final Map<String, String> OPTIONS = options();
+  public static final Map<String, String> OPTIONS = optionTable();
 
-  private static Map<String, String> options() {
+  private static Map<String, String> optionTable() {
     Map<String, String> o = new LinkedHashMap<>();
     o.put("project", "The project whose services unqualified names refer to; default: the server's default project");
     o.put("user", "User name, for sign-in with a password");
