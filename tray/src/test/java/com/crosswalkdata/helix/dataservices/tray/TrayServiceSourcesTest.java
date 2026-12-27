@@ -231,11 +231,12 @@ class TrayServiceSourcesTest {
   }
 
   @Test
-  void anErrorInTraysEndLineFailsTheQuery() {
+  void aLimitInTraysEndLineFailsTheQueryWithRowLimit() {
     mode = "error";
     EngineException e = assertThrows(EngineException.class, () -> sql("SELECT COUNT(*) FROM orders", "alice"));
-    assertEquals("HDS-SCAN-FAILED", e.code());
-    assertTrue(e.getMessage().contains("reached maxRows"), e.getMessage());
+    assertEquals("HDS-ROW-LIMIT", e.code(), "CWDI-499: a limit that would cut the result is its own error");
+    assertTrue(e.getMessage().contains("reached its maxRows limit on Tray"), e.getMessage());
+    assertTrue(e.getMessage().contains("scan.maxRows"), "says what to change: " + e.getMessage());
   }
 
   /** The story's test from the engine's side: a stream that breaks off is an error, not a short result. */

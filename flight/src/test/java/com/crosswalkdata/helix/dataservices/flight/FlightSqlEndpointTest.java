@@ -330,6 +330,38 @@ class FlightSqlEndpointTest {
   }
 
   /**
+   * CWDI-499: a client that stops reading would hold the query's slot, executor and scan for good; after the idle
+   * stream timeout the server stops the query and frees them.
+   */
+  @Test
+  void aClientThatStopsReadingIsStoppedAfterTheIdleStreamTimeout() throws Exception {
+    try (FlightTestSupport idle = new FlightTestSupport("idle", 2_000_000, false, SignInGuard.defaults(),
+        SessionTokens.defaults(), HelixFlightSqlProducer.Limits.defaults().withIdleStream(Duration.ofMillis(500)));
+         FlightClient fc = FlightClient.builder(clientAllocator, Location.forGrpcInsecure("127.0.0.1", idle.port()))
+             .build();
+         FlightSqlClient sql = new FlightSqlClient(fc)) {
+      CallOption auth = fc.authenticateBasicToken("analyst", idle.passwords.get("analyst"))
+          .map(CallOption.class::cast).orElseThrow();
+      FlightInfo info = sql.execute("SELECT * FROM orders", auth);
+      try (FlightStream s = sql.getStream(info.getEndpoints().get(0).getTicket(), auth)) {
+        assertTrue(s.next(), "the first batch arrives");
+        assertTrue(FlightTestSupport.eventually(() -> idle.server.producer().runningQueries() == 0,
+            Duration.ofSeconds(10)), "the server stopped the query while the client held the stream open");
+        assertEquals(4, idle.engine.freeSlots());
+        assertTrue(idle.scans.stream().allMatch(sc -> sc.stats().stoppedAtNanos != 0 || sc.stats().finished),
+            "the scan stopped too");
+        FlightRuntimeException e = assertThrows(FlightRuntimeException.class, () -> {
+          while (s.next()) {
+            // the client reads again: the rest is the error
+          }
+        });
+        assertEquals("HDS-TIMEOUT", FlightErrors.codeOf(e));
+        assertTrue(e.getMessage().contains("idle stream timeout"), e.getMessage());
+      }
+    }
+  }
+
+  /**
    * The Flight SQL JDBC driver's query timeout fails the call on the client but does not cancel the stream; the server
    * stops the query when the client closes the statement (or the connection, or the deadline/default timeout passes).
    */

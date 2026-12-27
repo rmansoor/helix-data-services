@@ -39,13 +39,15 @@ import java.util.function.UnaryOperator;
  * @param maxPerUser       queries one user may run at once; 0 for no limit of its own (CWDI-499)
  * @param maxPerService    queries that may read one service at once; 0 for no limit of its own
  * @param queueTimeout     how long a query waits to start before HDS-BUSY
+ * @param idleStream       a query whose client reads none of its rows for this long is stopped (HDS-TIMEOUT); zero for
+ *                         no limit
  */
 public record PluginSettings(boolean enabled, String host, int port, Path certificateChain, Path privateKey,
                              List<String> projects, int slots, String memoryLimit, String maxTempSize, int threads,
                              Duration statementTimeout, Duration refresh, URI tray, String trayToken,
                              String trayRepository, long scanMaxRows, long scanMaxBytes, int scanMaxSeconds,
                              Duration scanStartTimeout, String scanSource, int maxPerUser, int maxPerService,
-                             Duration queueTimeout) {
+                             Duration queueTimeout, Duration idleStream) {
 
   public static final String FILE = "data-services.properties";
 
@@ -53,7 +55,8 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
       "tls.privateKey", "projects", "engine.slots", "engine.memory", "engine.temp", "engine.threads",
       "engine.timeoutSeconds", "catalog.refreshSeconds", "tray.url", "tray.token", "tray.repository",
       "scan.maxRows", "scan.maxBytes", "scan.maxSeconds", "scan.startTimeoutSeconds",
-      "scan.source", "engine.maxPerUser", "engine.maxPerService", "engine.queueSeconds");
+      "scan.source", "engine.maxPerUser", "engine.maxPerService", "engine.queueSeconds",
+      "flight.idleStreamSeconds");
 
   /** The token is never part of the text form. */
   @Override
@@ -123,7 +126,8 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
         (int) number(p, "scan.maxSeconds", 600, 1, 86_400),
         Duration.ofSeconds(number(p, "scan.startTimeoutSeconds", 60, 1, 3_600)), source,
         (int) number(p, "engine.maxPerUser", 4, 0, 256), (int) number(p, "engine.maxPerService", 8, 0, 256),
-        Duration.ofSeconds(number(p, "engine.queueSeconds", 30, 0, 3_600)));
+        Duration.ofSeconds(number(p, "engine.queueSeconds", 30, 0, 3_600)),
+        Duration.ofSeconds(number(p, "flight.idleStreamSeconds", 300, 0, 86_400)));
   }
 
   private static String text(Properties p, String key, String dflt) {

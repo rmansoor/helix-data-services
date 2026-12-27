@@ -206,6 +206,9 @@ public final class RunningQuery implements AutoCloseable {
       return new EngineException("HDS-RESOURCES", "the query needs more memory or spill space than allowed: "
           + firstLine(msg.replaceFirst(".*HDS-SCAN-FAILED:?\\s*", "")), e);
     }
+    if (msg.contains("HDS-ROW-LIMIT")) {
+      return new EngineException("HDS-ROW-LIMIT", firstLine(msg.replaceFirst("(?s).*?HDS-ROW-LIMIT:?\\s*", "")), e);
+    }
     if (msg.contains("HDS-SCAN-FAILED")) {
       return new EngineException("HDS-SCAN-FAILED", firstLine(msg.replaceFirst("(?s).*?HDS-SCAN-FAILED:?\\s*", "")),
           e);

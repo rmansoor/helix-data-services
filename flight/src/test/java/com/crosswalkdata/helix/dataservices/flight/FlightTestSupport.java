@@ -47,6 +47,11 @@ public final class FlightTestSupport implements AutoCloseable {
 
   public FlightTestSupport(String name, long orderRows, boolean tls, SignInGuard guard, SessionTokens sessions)
       throws Exception {
+    this(name, orderRows, tls, guard, sessions, HelixFlightSqlProducer.Limits.defaults());
+  }
+
+  public FlightTestSupport(String name, long orderRows, boolean tls, SignInGuard guard, SessionTokens sessions,
+                           HelixFlightSqlProducer.Limits limits) throws Exception {
     dir = Fixture.work("flight-" + name);
     deleteTree(dir);
     Files.createDirectories(dir);
@@ -84,7 +89,8 @@ public final class FlightTestSupport implements AutoCloseable {
       privateKey = null;
       settings = HelixFlightServer.Settings.plaintextLoopback(port);
     }
-    server = new HelixFlightServer(engine, fx.catalog, signIn, settings.with(guard, sessions), allocator).start();
+    server = new HelixFlightServer(engine, fx.catalog, signIn, settings.with(guard, sessions).with(limits), allocator)
+        .start();
   }
 
   static Caller caller(String user) {
