@@ -7,9 +7,19 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Locks out a client address after repeated failed sign-ins, the way the Helix server's sign-in page does: by
- * default 10 failures, counted per client address, each failure keeping the count for 24 hours; a successful sign-in
- * clears it. While locked out, even correct credentials are refused, so a password cannot be found by guessing.
+ * Locks out repeated failed sign-ins, the way the Helix server's sign-in page does: by default 10 failures, each
+ * failure keeping the count for 24 hours. While locked out, even correct credentials are refused, so a password cannot
+ * be found by guessing.
+ *
+ * <p>Two counts are kept (CWDI-508):
+ * <ul>
+ *   <li>per client address, which a successful sign-in from that address clears, as on the server;</li>
+ *   <li>per client address and user name, which only that user's own successful sign-in clears. Without it, someone
+ *       with one valid account could sign in with it between guesses and keep guessing another user's password from
+ *       the same address for ever.</li>
+ * </ul>
+ * A failure counts in both. Sign-in from an address is refused while its address count is at the limit; sign-in as a
+ * user is also refused while that user's count for the address is at the limit.
  */
 public final class SignInGuard {
   private final int maxFailures;
@@ -30,6 +40,42 @@ public final class SignInGuard {
   /** The server sign-in page's settings: 10 failures, kept for 24 hours. */
   public static SignInGuard defaults() {
     return new SignInGuard(10, Duration.ofHours(24), Clock.systemUTC());
+  }
+
+  /** True when this user may not sign in from this address now. */
+  public boolean isBlocked(String address, String user) {
+    return isBlocked(address) || isBlocked(pair(address, user));
+  }
+
+  /** True only when the user's own count for the address is at the limit (the address count may not be). */
+  public boolean isUserBlocked(String address, String user) {
+    return isBlocked(pair(address, user));
+  }
+
+  /** A failed sign-in as this user from this address: it counts for the address and for the user there. */
+  public void failed(String address, String user) {
+    failed(address);
+    failed(pair(address, user));
+  }
+
+  /** A successful sign-in: clears the address count and this user's count for the address, no one else's. */
+  public void succeeded(String address, String user) {
+    succeeded(address);
+    succeeded(pair(address, user));
+  }
+
+  /** Failed attempts on record for a user from an address. */
+  public int failures(String address, String user) {
+    return failures(pair(address, user));
+  }
+
+  /** Unblocks one user at one address (an administrator's action). */
+  public void clear(String address, String user) {
+    clear(pair(address, user));
+  }
+
+  private static String pair(String address, String user) {
+    return address + "\u0000" + user;
   }
 
   public boolean isBlocked(String key) {
@@ -54,9 +100,11 @@ public final class SignInGuard {
     return f == null ? 0 : f.count;
   }
 
-  /** Unblocks one key (an administrator's action). */
-  public void clear(String key) {
-    failures.remove(key);
+  /** Unblocks an address, and every user at it (an administrator's action). */
+  public void clear(String address) {
+    failures.remove(address);
+    String users = address + "\u0000";
+    failures.keySet().removeIf(k -> k.startsWith(users));
   }
 
   public int maxFailures() {

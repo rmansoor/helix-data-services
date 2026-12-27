@@ -81,6 +81,60 @@ class SignInTest {
     assertFalse(g.isBlocked("10.0.0.1"));
   }
 
+  /** CWDI-508: one's own successful sign-ins don't reset the count of guesses at someone else's password. */
+  @Test
+  void aSuccessClearsOnlyTheUsersOwnCountForTheAddress() {
+    TestClock clock = new TestClock();
+    SignInGuard g = new SignInGuard(3, Duration.ofHours(24), clock);
+    for (int i = 0; i < 3; i++) {
+      assertFalse(g.isBlocked("10.0.0.1", "victim"));
+      g.failed("10.0.0.1", "victim");
+      g.succeeded("10.0.0.1", "attacker"); // clears the address count and the attacker's own
+    }
+    assertEquals(0, g.failures("10.0.0.1"));
+    assertEquals(3, g.failures("10.0.0.1", "victim"));
+    assertTrue(g.isBlocked("10.0.0.1", "victim"));
+    assertFalse(g.isBlocked("10.0.0.1", "attacker"));
+    assertFalse(g.isBlocked("10.0.0.2", "victim"), "the count is per address");
+    g.succeeded("10.0.0.1", "someone-else");
+    assertTrue(g.isBlocked("10.0.0.1", "victim"));
+    // the address count still locks everyone out at the address, as on the server
+    for (int i = 0; i < 3; i++) g.failed("10.0.0.1", "user" + i);
+    assertTrue(g.isBlocked("10.0.0.1", "attacker"));
+    g.clear("10.0.0.1", "victim");
+    assertFalse(g.isUserBlocked("10.0.0.1", "victim"));
+    assertTrue(g.isBlocked("10.0.0.1", "victim"), "the address is still locked");
+    g.failed("10.0.0.1", "victim");
+    g.clear("10.0.0.1"); // unlocks the address and everyone at it
+    assertFalse(g.isBlocked("10.0.0.1", "attacker"));
+    assertFalse(g.isBlocked("10.0.0.1", "victim"));
+    clock.advance(Duration.ofHours(25));
+    assertEquals(0, g.failures("10.0.0.1", "user0"));
+  }
+
+  @Test
+  void anotherAccountsSuccessDoesNotResetGuessesAtAPassword() throws Exception {
+    SignInGuard guard = new SignInGuard(3, Duration.ofHours(24), Clock.systemUTC());
+    try (FlightTestSupport t = new FlightTestSupport("per-user", 1_000, false, guard, SessionTokens.defaults());
+         BufferAllocator a = new RootAllocator();
+         FlightClient c = FlightClient.builder(a, Location.forGrpcInsecure("127.0.0.1", t.port())).build()) {
+      String wrong = "wrong-" + FlightTestSupport.secret();
+      for (int i = 0; i < 3; i++) {
+        FlightRuntimeException e = assertThrows(FlightRuntimeException.class,
+            () -> c.authenticateBasicToken("analyst", wrong));
+        assertEquals("HDS-SIGNIN", FlightErrors.codeOf(e));
+        assertTrue(c.authenticateBasicToken("viewer", t.passwords.get("viewer")).isPresent());
+      }
+      FlightRuntimeException locked = assertThrows(FlightRuntimeException.class,
+          () -> c.authenticateBasicToken("analyst", t.passwords.get("analyst")));
+      assertEquals("HDS-SIGNIN-LOCKED", FlightErrors.codeOf(locked));
+      assertTrue(c.authenticateBasicToken("viewer", t.passwords.get("viewer")).isPresent(),
+          "the other account is not locked out");
+      guard.clear("127.0.0.1", "analyst");
+      assertTrue(c.authenticateBasicToken("analyst", t.passwords.get("analyst")).isPresent());
+    }
+  }
+
   @Test
   void sessionTokensExpireWhenIdleAtTheirMaximumLifetimeAndOnSignOut() {
     TestClock clock = new TestClock();
