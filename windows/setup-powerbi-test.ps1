@@ -256,6 +256,13 @@ if ($Probes) {
     $why = ""; if ($st -ne "Passed") { try { $why = @($raw | ConvertFrom-Json)[0].Details } catch { } }
     $lines.Add("INFO  probe '$name' with folding required: $st $why")
   }
+  # engine traces for one aggregate, to see why it does not fold
+  $file = Join-Path $queries "probe-group-count.query.pq"
+  $trace = Mask (& $pqtest run-test -e $mez -q $file -p -foff -l all | Out-String)
+  $trace | Set-Content -Encoding UTF8 "$Root\logs\pqtest-trace.txt"
+  Write-Host "---- PQTest trace (group count), lines about folding or SQL"
+  $trace -split "`r?`n" | Where-Object { $_ -match "(?i)fold|sql|aggregat|exception|error|unsupported|not supported" } |
+    Select-Object -First 120 | ForEach-Object { Write-Host ($_.Substring(0, [Math]::Min(600, $_.Length))) }
 }
 
 # leave no sign-in behind in PQTest's store
