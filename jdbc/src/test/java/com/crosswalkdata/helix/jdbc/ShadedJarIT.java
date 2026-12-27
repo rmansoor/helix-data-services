@@ -50,7 +50,9 @@ class ShadedJarIT {
         }
       }
     }
-    assertEquals(List.of(), outside.stream().limit(20).toList(), "classes outside the driver's packages");
+    List<String> packages = outside.stream().map(n -> n.contains("/") ? n.substring(0, n.lastIndexOf('/')) : n)
+        .distinct().sorted().toList();
+    assertEquals(List.of(), packages, outside.size() + " classes outside the driver's packages");
     System.out.printf("SHADED JAR: %s, %.1f MB, %d classes%n", jar().getFileName(),
         Files.size(jar()) / 1024.0 / 1024.0, classes);
   }

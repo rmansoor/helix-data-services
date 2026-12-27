@@ -128,6 +128,12 @@
             </goals>
             <configuration>
               <createDependencyReducedPom>true</createDependencyReducedPom>
+              <artifactSet>
+                <excludes>
+                  <!-- compile-time annotations only -->
+                  <exclude>com.google.code.findbugs:jsr305</exclude>
+                </excludes>
+              </artifactSet>
               <shadedArtifactAttached>false</shadedArtifactAttached>
               <filters>
                 <filter>
@@ -139,9 +145,22 @@
                     <exclude>META-INF/*.DSA</exclude>
                     <exclude>META-INF/*.RSA</exclude>
                     <exclude>META-INF/MANIFEST.MF</exclude>
-                    <!-- the Arrow driver's own registration: only jdbc:helix: is offered -->
-                    <exclude>META-INF/services/java.sql.Driver</exclude>
                     <exclude>META-INF/native/**</exclude>
+                    <!-- Java-version variants are not relocated by shading; the base classes serve every Java -->
+                    <exclude>META-INF/versions/**</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <!-- the Arrow driver's own registration: only jdbc:helix: is offered (ours comes from this module) -->
+                  <artifact>org.apache.arrow:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/services/java.sql.Driver</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>org.apache.calcite.avatica:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/services/java.sql.Driver</exclude>
                   </excludes>
                 </filter>
               </filters>
