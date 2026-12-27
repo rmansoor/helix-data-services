@@ -101,6 +101,38 @@ public final class ServiceCatalog {
     swap(byPath);
   }
 
+  /**
+   * Reconciles with the store without a snapshot: reads only files that are new or whose stamp changed, drops removed
+   * ones, and keeps the index (and its version, so cached plans stay valid) when nothing changed. For stores that
+   * send no change events, such as the Helix repository, which the server plugin polls.
+   *
+   * @return whether anything changed
+   */
+  public synchronized boolean refresh() {
+    Map<String, Entry> current = pathsCopy();
+    List<DefinitionStore.Listed> listed = store.list();
+    boolean same = listed.size() == current.size();
+    if (same) {
+      for (DefinitionStore.Listed l : listed) {
+        Entry e = current.get(l.path());
+        if (e == null || !e.stamp().equals(l.stamp())) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (same) return false;
+    problems.clear();
+    Map<String, Entry> byPath = new HashMap<>();
+    for (DefinitionStore.Listed l : listed) {
+      Entry e = current.get(l.path());
+      if (e != null && e.stamp().equals(l.stamp())) byPath.put(l.path(), e);
+      else readEntry(l.path()).ifPresent(x -> byPath.put(x.path(), x));
+    }
+    swap(byPath);
+    return true;
+  }
+
   public void writeSnapshot(Path snapshot) {
     try {
       Files.createDirectories(snapshot.toAbsolutePath().getParent());

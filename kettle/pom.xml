@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.crosswalkdata.helix</groupId>
+    <artifactId>helix-data-services-parent</artifactId>
+    <version>0.1.1-SNAPSHOT</version>
+  </parent>
+  <artifactId>helix-data-services-kettle</artifactId>
+
+  <properties>
+    <!-- only the parent pom and helix-jdbc are published (release.yml) -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
+  <name>Helix Data Services: Kettle connection type</name>
+  <description>The "Helix Data Services" database type, so a pipeline's Table input step can read a service through
+    the thin JDBC driver (CWDI-502). Shipped in the package's pdi/ part with helix-jdbc in lib/.</description>
+
+  <dependencies>
+    <!-- Kettle itself: provided where the plugin runs (the server's Kettle, Carte workers). -->
+    <dependency>
+      <groupId>pentaho-kettle</groupId>
+      <artifactId>kettle-core</artifactId>
+      <version>${kettle.version}</version>
+      <scope>provided</scope>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <!-- target/part: the Kettle plugin folder (pdi/ of the package); hpk/ adds lib/helix-jdbc -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>part</id>
+            <phase>package</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                      todir="${project.build.directory}/part"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

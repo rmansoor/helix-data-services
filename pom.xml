@@ -47,6 +47,12 @@
     <arrow.version>20.0.0</arrow.version>
     <!-- one Netty for every module; Arrow and gRPC otherwise pull mixed 4.2.x patch levels (CWDI-489 licence scan) -->
     <netty.version>4.2.20.Final</netty.version>
+    <!-- the Helix server plugin (profile helix): what the server provides, compiled against, never shipped -->
+    <platform.version>11.1.0.0-SNAPSHOT</platform.version>
+    <kettle.version>11.1.0.0-SNAPSHOT</kettle.version>
+    <helix-plugin-core.version>0.4.0-SNAPSHOT</helix-plugin-core.version>
+    <spring.version>6.2.19</spring.version>
+    <spring-security.version>6.5.11</spring-security.version>
   </properties>
 
   <dependencyManagement>
@@ -108,6 +114,30 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
+
+  <!-- The Helix plugin package (CWDI-502): the server plugin, the Kettle connection type, the datasets connector and the
+       .hpk layout. They compile against the Helix server, Kettle and helix-plugin-core, which come from the rmansoor
+       GitHub Packages registry (it needs a token that can read packages; CI uses its own). The modules above build
+       from Maven Central alone, without this profile. -->
+  <profiles>
+    <profile>
+      <id>helix</id>
+      <modules>
+        <module>server</module>
+        <module>kettle</module>
+        <module>connector</module>
+        <module>hpk</module>
+      </modules>
+      <repositories>
+        <repository>
+          <id>github-packages</id>
+          <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>true</enabled></snapshots>
+        </repository>
+      </repositories>
+    </profile>
+  </profiles>
 
   <build>
     <pluginManagement>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Helix Data Services (CWDI-487): published pipeline steps as read-only SQL tables over Arrow Flight SQL.
+     Settings: data-services.properties in this folder; restart the server after changing them.
+     The OVERRIDING loader takes classes from lib/ first, so the plugin's own Arrow, Netty, gRPC, Guava, Jackson,
+     Calcite and DuckDB copies can't clash with the web application's. -->
+<plugin title="Helix Data Services" loader="OVERRIDING" name="helix-data-services">
+  <lifecycle-listener class="com.crosswalkdata.helix.dataservices.server.DataServicesLifecycle"/>
+</plugin>

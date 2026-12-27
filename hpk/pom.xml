@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.crosswalkdata.helix</groupId>
+    <artifactId>helix-data-services-parent</artifactId>
+    <version>0.1.1-SNAPSHOT</version>
+  </parent>
+  <artifactId>helix-data-services-hpk</artifactId>
+  <packaging>pom</packaging>
+
+  <name>Helix Data Services: plugin package layout</name>
+  <description>Lays out the Helix plugin package (CWDI-502) in target/hpk: helix-plugin.json, server/ (the server
+    plugin, drivers/helix-jdbc, connectors/helix-data-services) and pdi/ (the connection type with lib/helix-jdbc), plus
+    the CycloneDX SBOM in target/bom.json. CI turns it into helix-data-services-X.Y.Z.hpk with helix-plugin-core's
+    build-hpk action.</description>
+
+  <properties>
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
+
+  <!-- the parts, so the reactor builds them first; the SBOM lists what they ship -->
+  <dependencies>
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-server</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-connector</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-kettle</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.crosswalkdata</groupId>
+      <artifactId>helix-jdbc</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>layout</id>
+            <phase>package</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <property name="hpk" value="${project.build.directory}/hpk"/>
+                <property name="jdbc.jar" value="${project.basedir}/../jdbc/target/helix-jdbc-${project.version}.jar"/>
+                <delete dir="${hpk}"/>
+                <copy file="src/main/hpk/helix-plugin.json" todir="${hpk}"/>
+                <!-- server/ = pentaho-solutions/system/helix-data-services/ -->
+                <copy todir="${hpk}/server">
+                  <fileset dir="${project.basedir}/../server/target/part"/>
+                </copy>
+                <copy todir="${hpk}/server/connectors/helix-data-services">
+                  <fileset dir="${project.basedir}/../connector/target/part"/>
+                </copy>
+                <copy file="${jdbc.jar}" todir="${hpk}/server/drivers"/>
+                <!-- pdi/ = the Kettle plugin folder plugins/helix-data-services/ -->
+                <copy todir="${hpk}/pdi">
+                  <fileset dir="${project.basedir}/../kettle/target/part"/>
+                </copy>
+                <copy file="${jdbc.jar}" todir="${hpk}/pdi/lib"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.cyclonedx</groupId>
+        <artifactId>cyclonedx-maven-plugin</artifactId>
+        <version>2.9.1</version>
+        <executions>
+          <execution>
+            <id>sbom</id>
+            <phase>package</phase>
+            <goals><goal>makeBom</goal></goals>
+            <configuration>
+              <projectType>application</projectType>
+              <includeTestScope>false</includeTestScope>
+              <includeProvidedScope>false</includeProvidedScope>
+              <includeSystemScope>false</includeSystemScope>
+              <outputFormat>json</outputFormat>
+              <outputName>bom</outputName>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

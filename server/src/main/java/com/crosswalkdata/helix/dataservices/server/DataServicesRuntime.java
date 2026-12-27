@@ -1,0 +1,151 @@
+package com.crosswalkdata.helix.dataservices.server;
+
+import com.crosswalkdata.helix.dataservices.catalog.ProjectList;
+import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
+import com.crosswalkdata.helix.dataservices.engine.EngineException;
+import com.crosswalkdata.helix.dataservices.engine.EngineSettings;
+import com.crosswalkdata.helix.dataservices.engine.QueryEngine;
+import com.crosswalkdata.helix.dataservices.engine.ServiceSources;
+import com.crosswalkdata.helix.dataservices.flight.HelixFlightServer;
+import com.crosswalkdata.helix.dataservices.flight.SessionTokens;
+import com.crosswalkdata.helix.dataservices.flight.SignInGuard;
+import com.crosswalkdata.helix.dataservices.tray.TrayServiceSources;
+import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.apache.arrow.memory.BufferAllocator;
+import org.apache.arrow.memory.RootAllocator;
+
+/**
+ * Helix Data Services running inside the Helix server: the catalog over the repository, the query engine, Tray scans
+ * and the Flight SQL endpoint. One per server, made by {@link DataServicesLifecycle}.
+ */
+final class DataServicesRuntime implements AutoCloseable {
+
+  private static final Logger LOG = Logger.getLogger(DataServicesRuntime.class.getName());
+  private static volatile DataServicesRuntime current;
+
+  final PluginSettings settings;
+  final ServiceCatalog catalog;
+  final PlatformAccess access;
+  private final HelixServer server;
+  private final Path work;
+  private final BufferAllocator allocator;
+  private final QueryEngine engine;
+  private final HelixFlightServer flight;
+  private final ScheduledExecutorService poller;
+
+  /** The running instance, or null when the endpoint is off or not started (yet). */
+  static DataServicesRuntime current() {
+    return current;
+  }
+
+  static synchronized DataServicesRuntime start(HelixServer server, PluginSettings settings, Path work)
+      throws Exception {
+    stopCurrent();
+    current = new DataServicesRuntime(server, settings, work);
+    return current;
+  }
+
+  static synchronized void stopCurrent() {
+    DataServicesRuntime r = current;
+    current = null;
+    if (r != null) r.close();
+  }
+
+  private DataServicesRuntime(HelixServer server, PluginSettings settings, Path work) throws Exception {
+    this.server = server;
+    this.settings = settings;
+    this.work = work;
+    Files.createDirectories(work);
+    catalog = new ServiceCatalog(new RepositoryDefinitionStore(server.repository(), server),
+        new ProjectList(settings.projects()));
+    catalog.build(snapshot());
+    catalog.writeSnapshot(snapshot());
+    if (!catalog.problems().isEmpty()) {
+      LOG.log(Level.WARNING, "Data services catalog: {0}", String.join("; ", catalog.problems()));
+    }
+    access = new PlatformAccess(server, catalog, Duration.ofSeconds(60), Clock.systemUTC());
+    allocator = new RootAllocator();
+    BufferAllocator engineAllocator = allocator;
+    engine = new QueryEngine(catalog, sources(settings), EngineSettings.defaults(work.resolve("engine"))
+        .withSlots(settings.slots()).withMemory(settings.memoryLimit(), settings.maxTempSize())
+        .withThreads(settings.threads()).withTimeouts(settings.statementTimeout(), Duration.ofSeconds(30)));
+    HelixFlightServer started = null;
+    try {
+      started = new HelixFlightServer(engine, catalog, new PlatformSignIn(server, access),
+          HelixFlightServer.Settings.tls(settings.host(), settings.port(), settings.certificateChain(),
+              settings.privateKey()).with(SignInGuard.defaults(), SessionTokens.defaults()), engineAllocator).start();
+    } catch (Exception e) {
+      engine.close();
+      allocator.close();
+      throw e;
+    }
+    flight = started;
+    poller = Executors.newSingleThreadScheduledExecutor(r -> {
+      Thread t = new Thread(r, "helix-data-services-catalog");
+      t.setDaemon(true);
+      return t;
+    });
+    long every = settings.refresh().toSeconds();
+    poller.scheduleWithFixedDelay(this::refresh, every, every, TimeUnit.SECONDS);
+    LOG.log(Level.INFO, "Helix Data Services: Flight SQL listening on {0}:{1} (TLS), {2} service(s) in {3} "
+        + "project(s), scans {4}", new Object[] {settings.host(), String.valueOf(flight.port()),
+        catalog.list(null, null, e -> true).size(), catalog.projects().names().size(),
+        settings.tray() == null ? "NOT CONFIGURED (set tray.url and tray.token)" : "on Tray " + settings.tray()});
+  }
+
+  int port() {
+    return flight.port();
+  }
+
+  private Path snapshot() {
+    return work.resolve("catalog-snapshot.json");
+  }
+
+  /** Looks for changed definition files; the repository sends no change events. */
+  void refresh() {
+    try {
+      if (catalog.refresh()) {
+        catalog.writeSnapshot(snapshot());
+        LOG.log(Level.INFO, "Data services catalog updated: {0} service(s)", catalog.list(null, null, e -> true).size());
+      }
+    } catch (RuntimeException e) {
+      LOG.log(Level.WARNING, "Data services catalog refresh failed: {0}", e.toString());
+    }
+  }
+
+  static ServiceSources sources(PluginSettings s) {
+    if (s.tray() == null) {
+      return (service, request, allocator) -> {
+        throw new EngineException("HDS-SCAN-UNAVAILABLE", "service " + service.definition().qualifiedName()
+            + " can't be read: Tray is not configured for data services (tray.url and tray.token in "
+            + PluginSettings.FILE + ")");
+      };
+    }
+    String token = s.trayToken();
+    HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    return new TrayServiceSources(new TrayServiceSources.Settings(s.tray(), () -> token, "repository",
+        s.trayRepository(), s.scanMaxRows(), s.scanMaxBytes(), s.scanMaxSeconds(), s.scanStartTimeout()), http);
+  }
+
+  @Override
+  public void close() {
+    poller.shutdownNow();
+    try {
+      flight.close();
+    } catch (Exception e) {
+      LOG.log(Level.WARNING, "Data services: Flight SQL endpoint did not stop cleanly: {0}", e.toString());
+    }
+    engine.close();
+    allocator.close();
+    LOG.info("Helix Data Services stopped");
+  }
+}

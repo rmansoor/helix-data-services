@@ -1,0 +1,69 @@
+# The Helix Data Services plugin (CWDI-502)
+
+One plugin package, `helix-data-services-<version>.hpk` (kind `both`), installed with the Plugin Manager. Nothing is
+copied by hand: no driver in `WEB-INF/lib`, none in the designer's or a worker's `lib/`.
+
+## What the package holds
+
+| Part | Folder on the server | What |
+|---|---|---|
+| `server/` | `pentaho-solutions/system/helix-data-services/` | The server plugin (`plugin.xml`, `lib/`, its own class loader, child first), `data-services.properties` |
+| `server/drivers/` | same, `drivers/` | `helix-jdbc-<version>.jar`, offered for download |
+| `server/connectors/helix-data-services/` | same, `connectors/…` | The datasets connector: `connector.json` and `lib/` (connector jar + `helix-jdbc`), loaded in its own connector class loader |
+| `pdi/` | `system/kettle/plugins/helix-data-services/`; on workers by Tray plugin sync | The **Helix Data Services** connection type (a database plugin) with `lib/helix-jdbc-<version>.jar` |
+
+The package also carries `SHA256SUMS`, `sbom.json` (CycloneDX) and, for releases, `SHA256SUMS.sig`. CI checks that
+every library in the SBOM is Apache-2.0, MIT or BSD compatible (`scripts/check-licenses.py`).
+
+## Settings
+
+`system/helix-data-services/data-services.properties`, kept on upgrade. Unknown keys and bad values stop the plugin
+from starting the endpoint, with the reason in the server log. The endpoint is **off** until an administrator turns it
+on, and it only listens with TLS:
+
+```properties
+flight.enabled=true
+flight.port=32010
+tls.certificate=tls/server.pem      # relative to the plugin folder, or absolute
+tls.privateKey=tls/server-key.pem
+# Pipeline scans go through Tray:
+tray.url=https://tray.example.com:8670
+tray.token=ENC:...                  # the server's encrypted form is accepted
+```
+
+Engine limits (`engine.slots`, `engine.memory`, `engine.temp`, `engine.threads`, `engine.timeoutSeconds`), scan limits
+(`scan.maxRows`, `scan.maxBytes`, `scan.maxSeconds`, `scan.startTimeoutSeconds`) and `catalog.refreshSeconds` have
+safe defaults; see the comments in the file.
+
+## Permissions
+
+| Permission | Default roles | Gives |
+|---|---|---|
+| Query data services (`data-services.query`) | Administrator, Power User, Business Analyst | Signing in to the SQL endpoint; the driver download and connect page |
+| Manage data services (`data-services.admin`) | Administrator | Publishing and removing services (CWDI-499) |
+
+Default roles are given on the first install only. A user sees a service only when they may also read its definition
+file (`.hds`) in the repository; a token limited to other uses (scoped API token) can't sign in.
+
+## Signing in
+
+The SQL endpoint checks the user name and password with the server's own sign-in rules (lockouts, LDAP or whatever
+the server uses), or a Helix API token (`hlx_...`) as the password or `token` property. Passwords are never logged.
+
+## The driver download
+
+`/pentaho/plugin/helix-data-services/api/v1/connect` is a page with the JDBC URL and a download button;
+`…/v1/driver` is the jar itself and `…/v1/connection` the same details as JSON. All three need "Query data
+services".
+
+## Datasets
+
+The connector **Helix Data Services** lets a dataset read a service: browse projects (namespaces) and services
+(tables), describe their columns, and read with the columns, filters and limit pushed down. Settings: server, port,
+optional project, user and password or API token, and a CA certificate when the server's certificate isn't trusted by
+Java.
+
+## Pipelines
+
+The connection type **Helix Data Services** reads a service from a Table input step: host, port, and the project as
+the database name. See [jdbc.md](jdbc.md).

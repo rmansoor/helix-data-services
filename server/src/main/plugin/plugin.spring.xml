@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Helix Data Services: REST under /plugin/helix-data-services/api/v1 (driver download, connection details).
+     The manifest guards it with the "Query data services" permission. -->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+  <bean id="api" class="org.pentaho.platform.web.servlet.JAXRSPluginServlet"/>
+  <bean class="com.crosswalkdata.helix.dataservices.server.DataServicesResource"/>
+
+</beans>

@@ -1,0 +1,61 @@
+{
+  "manifestVersion": 1,
+  "id": "helix-data-services",
+  "name": "Helix Data Services",
+  "version": "0.0.0",
+  "vendor": "CrossWalk Data",
+  "description": "Query pipelines with SQL: published data services over Arrow Flight SQL, the Helix JDBC driver for BI tools, a datasets connector and the Helix Data Services connection type for pipelines.",
+  "kind": "both",
+  "license": "helix.data-services",
+  "requires": {
+    "helix": ">=1.0.0-0 <2.0.0",
+    "kettle": ["11.1"],
+    "java": 21
+  },
+  "provides": {
+    "restPaths": [
+      { "path": "/plugin/helix-data-services/api", "guards": { "view": "data-services.query" } }
+    ],
+    "connectors": ["helix-data-services"]
+  },
+  "permissions": [
+    {
+      "id": "data-services.query",
+      "name": "Query data services",
+      "description": "Query published data services with SQL from BI tools, notebooks and datasets, and download the Helix JDBC driver.",
+      "labels": {
+        "de": "Datendienste abfragen",
+        "es": "Consultar servicios de datos",
+        "fr": "Interroger les services de données",
+        "zh-CN": "查询数据服务"
+      },
+      "descriptions": {
+        "de": "Veröffentlichte Datendienste mit SQL aus BI-Werkzeugen, Notebooks und Datensätzen abfragen und den Helix-JDBC-Treiber herunterladen.",
+        "es": "Consultar con SQL los servicios de datos publicados desde herramientas de BI, cuadernos y conjuntos de datos, y descargar el controlador JDBC de Helix.",
+        "fr": "Interroger en SQL les services de données publiés depuis les outils de BI, les notebooks et les jeux de données, et télécharger le pilote JDBC Helix.",
+        "zh-CN": "从 BI 工具、笔记本和数据集使用 SQL 查询已发布的数据服务，并下载 Helix JDBC 驱动程序。"
+      },
+      "defaultRoles": ["Administrator", "Power User", "Business Analyst"]
+    },
+    {
+      "id": "data-services.admin",
+      "name": "Manage data services",
+      "description": "Publish, change and remove data services, and see every service's queries and usage.",
+      "labels": {
+        "de": "Datendienste verwalten",
+        "es": "Administrar servicios de datos",
+        "fr": "Gérer les services de données",
+        "zh-CN": "管理数据服务"
+      },
+      "descriptions": {
+        "de": "Datendienste veröffentlichen, ändern und entfernen sowie die Abfragen und die Nutzung aller Dienste einsehen.",
+        "es": "Publicar, cambiar y quitar servicios de datos, y ver las consultas y el uso de todos los servicios.",
+        "fr": "Publier, modifier et supprimer des services de données, et voir les requêtes et l'utilisation de chaque service.",
+        "zh-CN": "发布、更改和删除数据服务，并查看每个服务的查询和使用情况。"
+      },
+      "defaultRoles": ["Administrator"]
+    }
+  ],
+  "settings": ["data-services.properties"],
+  "pdi": { "folder": "helix-data-services" }
+}
