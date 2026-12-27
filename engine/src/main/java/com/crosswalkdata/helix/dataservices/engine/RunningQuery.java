@@ -33,6 +33,7 @@ public final class RunningQuery implements AutoCloseable {
   private final PlannedQuery plan;
   private final List<Object> params;
   private final ExecutorPool.Lease lease;
+  private final AutoCloseable admission;
   private final BufferAllocator allocator;
   private final int batchRows;
   private final long maxRows;
@@ -52,7 +53,8 @@ public final class RunningQuery implements AutoCloseable {
   private final Object stopLock = new Object();
 
   RunningQuery(PlannedQuery plan, List<Object> params, ExecutorPool.Lease lease, BufferAllocator allocator,
-               int batchRows, long maxRows) {
+               int batchRows, long maxRows, AutoCloseable admission) {
+    this.admission = admission;
     this.maxRows = maxRows;
     this.plan = plan;
     this.params = params;
@@ -256,6 +258,11 @@ public final class RunningQuery implements AutoCloseable {
     }
     lease.broken |= failedInExecutor;
     lease.close();
+    try {
+      if (admission != null) admission.close();
+    } catch (Exception ignored) {
+      // the ticket's close doesn't fail
+    }
     for (ServiceScan s : scans.values()) {
       if (!s.stats().finished) s.cancel();
       try {

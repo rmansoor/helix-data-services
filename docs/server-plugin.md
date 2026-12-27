@@ -40,7 +40,7 @@ same rules as their runs on workers, at the pipeline version the service pins. I
 (`GET /plugin/studio-pipelines/api/v1/runs/scans`) and audited, and needs no `tray.url` or `tray.token`. On a server
 without that service, scans go to `tray.url`. `scan.source=tray` always uses `tray.url`.
 
-Engine limits (`engine.slots`, `engine.memory`, `engine.temp`, `engine.threads`, `engine.timeoutSeconds`), scan limits
+Engine limits (`engine.slots`, `engine.memory`, `engine.temp`, `engine.threads`, `engine.timeoutSeconds`), admission limits (`engine.maxPerUser`, `engine.maxPerService`, `engine.queueSeconds`: a query that can't start waits in one first-come, first-served queue, then fails with `HDS-BUSY` naming the limit), scan limits
 (`scan.maxRows`, `scan.maxBytes`, `scan.maxSeconds`, `scan.startTimeoutSeconds`) and `catalog.refreshSeconds` have
 safe defaults; see the comments in the file.
 

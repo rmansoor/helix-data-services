@@ -77,7 +77,8 @@ final class DataServicesRuntime implements AutoCloseable {
     BufferAllocator engineAllocator = allocator;
     engine = new QueryEngine(catalog, sources(settings), EngineSettings.defaults(work.resolve("engine"))
         .withSlots(settings.slots()).withMemory(settings.memoryLimit(), settings.maxTempSize())
-        .withThreads(settings.threads()).withTimeouts(settings.statementTimeout(), Duration.ofSeconds(30)));
+        .withThreads(settings.threads()).withTimeouts(settings.statementTimeout(), settings.queueTimeout())
+        .withAdmission(settings.maxPerUser(), settings.maxPerService()));
     HelixFlightServer started = null;
     try {
       started = new HelixFlightServer(engine, catalog, new PlatformSignIn(server, access),
