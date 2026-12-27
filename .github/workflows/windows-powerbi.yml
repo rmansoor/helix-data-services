@@ -34,7 +34,7 @@ jobs:
         shell: powershell
         run: |
           $ref = "${{ github.event.pull_request.head.sha || github.sha }}"
-          .\windows\setup-powerbi-test.ps1 -Ref $ref
+          .\windows\setup-powerbi-test.ps1 -Ref $ref -Probes
           $report = Get-Content C:\HelixSandbox\logs\powerbi-check.txt -Raw
           Add-Content $env:GITHUB_STEP_SUMMARY ("``````" + "`n" + $report + "`n" + "``````")
           if ($report -match "(?m)^FAIL") { Write-Host "::error::some connector checks failed; see the summary"; exit 1 }

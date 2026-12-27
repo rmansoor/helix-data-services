@@ -34,7 +34,8 @@ param(
   [long]$Orders = 1000000,
   [switch]$SkipBuild,
   [switch]$SkipChecks,
-  [switch]$RemoveCertificate
+  [switch]$RemoveCertificate,
+  [switch]$Probes
 )
 
 $ErrorActionPreference = "Stop"
@@ -231,6 +232,31 @@ Check "permissions: viewer sees only customers" $q.viewer
 
 Set-Credential "UsernamePassword" @{ USERNAME = "analyst"; PASSWORD = "not-the-password" }
 Check "wrong password refused (Power BI asks for credentials again)" $q.customers -ExpectError "credentials provided for the Helix source are invalid"
+
+# Folding probes: INFO lines only. Each runs with folding required; the sandbox log shows the SQL that arrived.
+if ($Probes) {
+  Set-Credential "UsernamePassword" @{ USERNAME = "analyst"; PASSWORD = $creds["user.analyst"] }
+  $probeList = [ordered]@{
+    "count" = 'Table.RowCount(Orders)'
+    "filter text" = 'Table.RowCount(Table.SelectRows(Orders, each [region] = "North"))'
+    "filter date" = 'Table.RowCount(Table.SelectRows(Orders, each [order_date] >= #date(2024, 1, 1)))'
+    "filter number" = 'Table.RowCount(Table.SelectRows(Orders, each [quantity] > 15))'
+    "filter rows" = 'Table.Buffer(Table.FirstN(Table.SelectRows(Orders, each [region] = "North"), 3))'
+    "distinct" = 'Table.Buffer(Table.Distinct(Table.SelectColumns(Orders, {"region"})))'
+    "group keys" = 'Table.Buffer(Table.Group(Orders, {"region"}, {}))'
+    "group count" = 'Table.Buffer(Table.Group(Orders, {"region"}, {{"n", each Table.RowCount(_), Int64.Type}}))'
+    "group sum" = 'Table.Buffer(Table.Group(Orders, {"region"}, {{"s", each List.Sum([quantity]), type number}}))'
+    "max" = 'Table.Buffer(Table.Group(Orders, {}, {{"m", each List.Max([amount]), type number}}))'
+  }
+  foreach ($name in $probeList.Keys) {
+    $file = Query ("probe-" + ($name -replace " ", "-")) $probeList[$name]
+    Write-Host "PROBE $name at $(Get-Date -Format HH:mm:ss)"
+    $raw = & $pqtest run-test -e $mez -q $file -p -foff | Out-String
+    $st = $null; try { $st = @($raw | ConvertFrom-Json)[0].Status } catch { }
+    $why = ""; if ($st -ne "Passed") { try { $why = @($raw | ConvertFrom-Json)[0].Details } catch { } }
+    $lines.Add("INFO  probe '$name' with folding required: $st $why")
+  }
+}
 
 # leave no sign-in behind in PQTest's store
 & $pqtest delete-credential -e $mez -q $q.nav -p | Out-Null
