@@ -1,5 +1,8 @@
 package com.crosswalkdata.helix.dataservices.server;
 
+import org.pentaho.platform.api.engine.IPentahoSession;
+import org.pentaho.platform.engine.core.system.PentahoSessionHolder;
+import org.pentaho.platform.engine.core.system.StandaloneSession;
 import com.crosswalkdata.helix.dataservices.catalog.DefinitionStore;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -99,6 +102,11 @@ final class PentahoHelixServer implements HelixServer {
     if (manager == null) return Optional.empty();
     RequestAttributes before = RequestContextHolder.getRequestAttributes();
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(basicRequestFrom(address)));
+    // The server's sign-in listeners write to the thread's session. A Flight thread may hold a session that has
+    // ended (inherited from the thread that started it), so each check gets a fresh one, dropped afterwards.
+    IPentahoSession sessionBefore = PentahoSessionHolder.getSession();
+    StandaloneSession session = new StandaloneSession("helix-data-services sign-in");
+    PentahoSessionHolder.setSession(session);
     try {
       Authentication a = manager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(user, password));
       if (a == null || !a.isAuthenticated()) return Optional.empty();
@@ -107,6 +115,8 @@ final class PentahoHelixServer implements HelixServer {
     } catch (AuthenticationException e) {
       return Optional.empty();
     } finally {
+      PentahoSessionHolder.setSession(sessionBefore);
+      session.destroy();
       if (before == null) RequestContextHolder.resetRequestAttributes();
       else RequestContextHolder.setRequestAttributes(before);
     }

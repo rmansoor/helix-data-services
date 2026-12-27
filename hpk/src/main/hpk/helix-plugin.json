@@ -13,6 +13,9 @@
     "java": 21
   },
   "provides": {
+    "contentTypes": [
+      { "id": "hds", "guards": { "view": "dataservices.query", "edit": "dataservices.admin" } }
+    ],
     "restPaths": [
       { "path": "/plugin/helix-data-services/api", "guards": { "view": "dataservices.query" } }
     ],
