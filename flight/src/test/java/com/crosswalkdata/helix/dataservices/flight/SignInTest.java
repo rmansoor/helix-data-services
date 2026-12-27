@@ -271,6 +271,11 @@ class SignInTest {
         }
       });
       assertTrue(causeContains(p, "there is no project"), p.toString());
+      // a setting of the ODBC driver itself, which it forwards as a header, is ignored
+      try (Connection c = DriverManager.getConnection(t.jdbcUrl("analyst", "&chunkBufferCapacity=8"));
+           Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM customers")) {
+        assertTrue(rs.next());
+      }
       // the sales project exists but has no services: unqualified names now resolve there, qualified ones still work
       try (Connection c = DriverManager.getConnection(t.jdbcUrl("analyst", "&project=sales"));
            Statement st = c.createStatement()) {

@@ -1,0 +1,45 @@
+name: windows-odbc
+
+# CWDI-505: runs windows/setup-odbc-test.ps1 on a Windows runner, as the tester does on the Windows test machine:
+# pinned downloads with checksums, the sandbox built from this commit, the Apache Arrow Flight SQL ODBC driver, the
+# DSN and the ODBC checks. Excel is not on the runner; the Excel steps stay manual (windows/checklist-CWDI-505.md).
+# No secret is used: the sandbox makes its own certificate and sign-ins on the runner.
+
+on:
+  pull_request:
+    paths:
+      - 'windows/**'
+      - 'sandbox/**'
+      - 'flight/**'
+      - 'engine/**'
+      - '.github/workflows/windows-odbc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-odbc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  odbc:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up, build, install the driver and run the ODBC checks
+        shell: powershell
+        run: |
+          $ref = "${{ github.event.pull_request.head.sha || github.sha }}"
+          .\windows\setup-odbc-test.ps1 -Ref $ref
+          $report = Get-Content C:\HelixSandbox\logs\odbc-check.txt -Raw
+          Add-Content $env:GITHUB_STEP_SUMMARY ("``````" + "`n" + $report + "`n" + "``````")
+          if ($report -match "(?m)^FAIL") { Write-Host "::warning::some ODBC checks failed; see the summary" }
+      - name: Sandbox log
+        if: ${{ always() }}
+        shell: powershell
+        run: |
+          Get-Content C:\HelixSandbox\logs\sandbox.out.log -ErrorAction SilentlyContinue
+          Get-Content C:\HelixSandbox\logs\sandbox.err.log -Tail 80 -ErrorAction SilentlyContinue
+          if (Test-Path C:\HelixSandbox\stop-sandbox.ps1) { C:\HelixSandbox\stop-sandbox.ps1 }
