@@ -15,6 +15,7 @@
     <module>catalog</module>
     <module>pushdown</module>
     <module>engine</module>
+    <module>flight</module>
   </modules>
 
   <licenses>

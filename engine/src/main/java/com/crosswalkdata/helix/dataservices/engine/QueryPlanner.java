@@ -624,6 +624,10 @@ public final class QueryPlanner {
     group.forEach(o -> cols.addAll(o.columns()));
     List<String> ordered = new ArrayList<>();
     for (ServiceDefinition.Column c : t.entry.definition().columns()) if (cols.contains(c.name())) ordered.add(c.name());
+    if (ordered.isEmpty() && !t.entry.definition().columns().isEmpty()) {
+      // SELECT 1 FROM s, COUNT(*) without a filter: the executor needs a relation with at least one column
+      ordered.add(t.entry.definition().columns().get(0).name());
+    }
     List<String> notPushed = new ArrayList<>();
     group.forEach(o -> notPushed.addAll(o.notPushed()));
     List<ScanRequest.PushedFilter> filters = group.get(0).filters();

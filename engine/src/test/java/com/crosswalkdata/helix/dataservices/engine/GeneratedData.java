@@ -30,7 +30,7 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * "at the source" and counts what it produced, so tests can see the effect of push-down. Values derive from the row
  * number only, so two scans always agree.
  */
-final class GeneratedData {
+public final class GeneratedData {
 
   /** One generated column. {@code value} returns a normalised Java value for filtering (Long, String, BigDecimal,
    *  Integer days, Boolean, or null). */

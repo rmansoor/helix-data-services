@@ -197,6 +197,9 @@ class SqlTest {
   void biFriendlySyntax() throws Exception {
     same("SELECT 1 AS x");
     same("SELECT 1 AS \"one\"");
+    // no column of the service is used: the scan still sends one (BI tools probe with these)
+    same("SELECT 1 AS x FROM customers LIMIT 3");
+    same("SELECT COUNT(*) AS n FROM orders");
     same("SELECT order_id FROM orders ORDER BY order_id LIMIT 3 OFFSET 2");
     assertEquals(List.of(List.of("3"), List.of("4"), List.of("5")),
         run("SELECT order_id FROM orders ORDER BY order_id LIMIT 2, 3").rows());
