@@ -56,11 +56,13 @@ final class HelixDatabaseMetaData implements InvocationHandler {
       "isCatalogAtStart", "supportsSchemasInDataManipulation", "supportsSubqueriesInComparisons",
       "supportsSubqueriesInExists", "supportsSubqueriesInIns", "supportsSubqueriesInQuantifieds",
       "supportsCorrelatedSubqueries", "supportsUnion", "supportsUnionAll", "storesMixedCaseIdentifiers",
-      "storesMixedCaseQuotedIdentifiers", "nullsAreSortedAtEnd");
+      "storesMixedCaseQuotedIdentifiers",
+      // NULL sorts as the highest value: last in ASC, first in DESC (Calcite's default; HelixDriverTest checks it)
+      "nullsAreSortedHigh");
 
   /** Capabilities it hasn't: no writes, no transactions, no procedures, forward-only results. */
   static final Set<String> FALSE = Set.of(
-      "allProceduresAreCallable", "nullsAreSortedHigh", "nullsAreSortedLow", "nullsAreSortedAtStart",
+      "allProceduresAreCallable", "nullsAreSortedAtEnd", "nullsAreSortedLow", "nullsAreSortedAtStart",
       "usesLocalFiles", "usesLocalFilePerTable", "supportsMixedCaseIdentifiers", "storesUpperCaseIdentifiers",
       "storesLowerCaseIdentifiers", "supportsMixedCaseQuotedIdentifiers", "storesUpperCaseQuotedIdentifiers",
       "storesLowerCaseQuotedIdentifiers", "supportsAlterTableWithAddColumn", "supportsAlterTableWithDropColumn",
