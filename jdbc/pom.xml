@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.crosswalkdata.helix</groupId>
+    <artifactId>helix-data-services-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <!-- The client artifact has its own coordinates (design section 13): com.crosswalkdata:helix-jdbc. -->
+  <groupId>com.crosswalkdata</groupId>
+  <artifactId>helix-jdbc</artifactId>
+  <name>Helix JDBC driver (jdbc:helix:)</name>
+  <description>Thin JDBC driver for Helix Data Services over Arrow Flight SQL (CWDI-495). No pipeline engine inside.
+  </description>
+
+  <properties>
+    <shade.prefix>com.crosswalkdata.helix.jdbc.shaded</shade.prefix>
+  </properties>
+
+  <dependencies>
+    <!-- The Flight SQL client: every call carries its own deadline and options. -->
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>flight-sql</artifactId>
+      <exclusions>
+        <!-- CDDL+GPL-with-classpath-exception and not needed at run time (CWDI-489 licence scan) -->
+        <exclusion>
+          <groupId>javax.annotation</groupId>
+          <artifactId>javax.annotation-api</artifactId>
+        </exclusion>
+        <!-- native OpenSSL: the shaded driver uses the JDK's TLS, so no native library has to match a renamed package -->
+        <exclusion>
+          <groupId>io.netty</groupId>
+          <artifactId>netty-tcnative-boringssl-static</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.netty</groupId>
+          <artifactId>netty-tcnative-classes</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- The Arrow Flight SQL JDBC driver's result sets, column metadata and type accessors (Avatica). -->
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>flight-sql-jdbc-core</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>javax.annotation</groupId>
+          <artifactId>javax.annotation-api</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.netty</groupId>
+          <artifactId>netty-tcnative-boringssl-static</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.netty</groupId>
+          <artifactId>netty-tcnative-classes</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>arrow-memory-netty</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
+    <!-- Tests run a real Helix Data Services endpoint over the engine's test services. -->
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-flight</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-flight</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-engine</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+      </resource>
+    </resources>
+    <plugins>
+      <!-- One jar: the driver and everything it needs, relocated so it can't clash with a tool's own libraries. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.2</version>
+        <dependencies>
+          <!-- Bouncy Castle ships Java 25 classes (META-INF/versions/25); the ASM that relocates them must know them -->
+          <dependency>
+            <groupId>org.ow2.asm</groupId>
+            <artifactId>asm</artifactId>
+            <version>9.11.1</version>
+          </dependency>
+          <dependency>
+            <groupId>org.ow2.asm</groupId>
+            <artifactId>asm-commons</artifactId>
+            <version>9.11.1</version>
+          </dependency>
+        </dependencies>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <createDependencyReducedPom>true</createDependencyReducedPom>
+              <artifactSet>
+                <excludes>
+                  <!-- compile-time annotations only -->
+                  <exclude>com.google.code.findbugs:jsr305</exclude>
+                  <exclude>net.jcip:jcip-annotations</exclude>
+                  <exclude>com.github.stephenc.jcip:jcip-annotations</exclude>
+                  <!-- Bouncy Castle (7,500 classes) serves Arrow's own key-store handling, which this driver doesn't use:
+                       it trusts certificates through the JDK (trust store or PEM). ShadedJarIT connects without it. -->
+                  <exclude>org.bouncycastle:*</exclude>
+                </excludes>
+              </artifactSet>
+              <shadedArtifactAttached>false</shadedArtifactAttached>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                    <exclude>META-INF/MANIFEST.MF</exclude>
+                    <exclude>META-INF/native/**</exclude>
+                    <!-- Java-version variants are not relocated by shading; the base classes serve every Java -->
+                    <exclude>META-INF/versions/**</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <!-- the Arrow driver's own registration: only jdbc:helix: is offered (ours comes from this module) -->
+                  <artifact>org.apache.arrow:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/services/java.sql.Driver</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>org.apache.calcite.avatica:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/services/java.sql.Driver</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheLicenseResourceTransformer"/>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheNoticeResourceTransformer">
+                  <addHeader>false</addHeader>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <manifestEntries>
+                    <Automatic-Module-Name>com.crosswalkdata.helix.jdbc</Automatic-Module-Name>
+                    <Implementation-Title>Helix JDBC driver</Implementation-Title>
+                    <Implementation-Version>${project.version}</Implementation-Version>
+                    <Implementation-Vendor>CrossWalk Data</Implementation-Vendor>
+                    <Main-Class>com.crosswalkdata.helix.jdbc.HelixDriver</Main-Class>
+                  </manifestEntries>
+                </transformer>
+              </transformers>
+              <relocations>
+                <relocation>
+                  <pattern>org.joou</pattern>
+                  <shadedPattern>${shade.prefix}.org.joou</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.objectweb.asm</pattern>
+                  <shadedPattern>${shade.prefix}.org.objectweb.asm</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.apache.arrow</pattern>
+                  <shadedPattern>${shade.prefix}.org.apache.arrow</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.apache.calcite</pattern>
+                  <shadedPattern>${shade.prefix}.org.apache.calcite</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>io.netty</pattern>
+                  <shadedPattern>${shade.prefix}.io.netty</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>io.grpc</pattern>
+                  <shadedPattern>${shade.prefix}.io.grpc</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>io.perfmark</pattern>
+                  <shadedPattern>${shade.prefix}.io.perfmark</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.google</pattern>
+                  <shadedPattern>${shade.prefix}.com.google</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.fasterxml</pattern>
+                  <shadedPattern>${shade.prefix}.com.fasterxml</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.apache.commons</pattern>
+                  <shadedPattern>${shade.prefix}.org.apache.commons</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.apache.hc</pattern>
+                  <shadedPattern>${shade.prefix}.org.apache.hc</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.slf4j</pattern>
+                  <shadedPattern>${shade.prefix}.org.slf4j</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.checkerframework</pattern>
+                  <shadedPattern>${shade.prefix}.org.checkerframework</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.github</pattern>
+                  <shadedPattern>${shade.prefix}.com.github</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.nimbusds</pattern>
+                  <shadedPattern>${shade.prefix}.com.nimbusds</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>net.minidev</pattern>
+                  <shadedPattern>${shade.prefix}.net.minidev</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.locationtech</pattern>
+                  <shadedPattern>${shade.prefix}.org.locationtech</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.eclipse</pattern>
+                  <shadedPattern>${shade.prefix}.org.eclipse</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.codehaus</pattern>
+                  <shadedPattern>${shade.prefix}.org.codehaus</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>org.jspecify</pattern>
+                  <shadedPattern>${shade.prefix}.org.jspecify</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>android.annotation</pattern>
+                  <shadedPattern>${shade.prefix}.android.annotation</shadedPattern>
+                </relocation>
+              </relocations>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- The shaded jar is tested on its own, in a class loader with nothing else: see ShadedJarIT. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.5.2</version>
+        <configuration>
+          <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED -Xmx1g</argLine>
+          <systemPropertyVariables>
+            <helix.jdbc.jar>${project.build.directory}/${project.build.finalName}.jar</helix.jdbc.jar>
+          </systemPropertyVariables>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
