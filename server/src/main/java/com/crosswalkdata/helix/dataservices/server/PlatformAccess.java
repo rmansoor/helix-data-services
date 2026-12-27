@@ -26,8 +26,8 @@ import java.util.logging.Logger;
  */
 final class PlatformAccess {
 
-  static final String QUERY = "data-services.query";
-  static final String ADMIN = "data-services.admin";
+  static final String QUERY = "dataservices.query";
+  static final String ADMIN = "dataservices.admin";
 
   private static final Logger LOG = Logger.getLogger(PlatformAccess.class.getName());
 

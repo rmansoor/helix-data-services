@@ -91,6 +91,8 @@
             <goals><goal>makeBom</goal></goals>
             <configuration>
               <projectType>application</projectType>
+              <!-- the package is not deployed to Maven, but it ships: it needs the SBOM -->
+              <skipNotDeployed>false</skipNotDeployed>
               <includeTestScope>false</includeTestScope>
               <includeProvidedScope>false</includeProvidedScope>
               <includeSystemScope>false</includeSystemScope>

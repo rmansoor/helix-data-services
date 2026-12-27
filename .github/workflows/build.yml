@@ -114,6 +114,7 @@ jobs:
 
       # Every library the package ships must be Apache-2.0, MIT or BSD compatible.
       - name: Licence check
+        shell: bash
         run: python3 scripts/check-licenses.py hpk/target/bom.json | tee -a "$GITHUB_STEP_SUMMARY"
 
       - id: hpk

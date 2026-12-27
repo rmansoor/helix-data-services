@@ -14,13 +14,13 @@
   },
   "provides": {
     "restPaths": [
-      { "path": "/plugin/helix-data-services/api", "guards": { "view": "data-services.query" } }
+      { "path": "/plugin/helix-data-services/api", "guards": { "view": "dataservices.query" } }
     ],
     "connectors": ["helix-data-services"]
   },
   "permissions": [
     {
-      "id": "data-services.query",
+      "id": "dataservices.query",
       "name": "Query data services",
       "description": "Query published data services with SQL from BI tools, notebooks and datasets, and download the Helix JDBC driver.",
       "labels": {
@@ -38,7 +38,7 @@
       "defaultRoles": ["Administrator", "Power User", "Business Analyst"]
     },
     {
-      "id": "data-services.admin",
+      "id": "dataservices.admin",
       "name": "Manage data services",
       "description": "Publish, change and remove data services, and see every service's queries and usage.",
       "labels": {

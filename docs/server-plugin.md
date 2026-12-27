@@ -39,8 +39,8 @@ safe defaults; see the comments in the file.
 
 | Permission | Default roles | Gives |
 |---|---|---|
-| Query data services (`data-services.query`) | Administrator, Power User, Business Analyst | Signing in to the SQL endpoint; the driver download and connect page |
-| Manage data services (`data-services.admin`) | Administrator | Publishing and removing services (CWDI-499) |
+| Query data services (`dataservices.query`) | Administrator, Power User, Business Analyst | Signing in to the SQL endpoint; the driver download and connect page |
+| Manage data services (`dataservices.admin`) | Administrator | Publishing and removing services (CWDI-499) |
 
 Default roles are given on the first install only. A user sees a service only when they may also read its definition
 file (`.hds`) in the repository; a token limited to other uses (scoped API token) can't sign in.
