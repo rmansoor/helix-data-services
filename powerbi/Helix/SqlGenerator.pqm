@@ -57,9 +57,10 @@ let
     Cast = (text as text, sqlType as text) => [Text = "CAST(" & text & " AS " & sqlType & ")"],
     ConstantVisitor = [
         BOOLEAN = each Literal(if _ then "TRUE" else "FALSE"),
-        SMALLINT = each Cast(Number.ToText(_, "D", "en-US"), "SMALLINT"),
-        INTEGER = each Cast(Number.ToText(_, "D", "en-US"), "INTEGER"),
-        BIGINT = each Cast(Number.ToText(_, "D", "en-US"), "BIGINT"),
+        // Power Query numbers are not .NET integers, so "D" would fail: format as whole numbers
+        SMALLINT = each Cast(Number.ToText(_, "F0", "en-US"), "SMALLINT"),
+        INTEGER = each Cast(Number.ToText(_, "F0", "en-US"), "INTEGER"),
+        BIGINT = each Cast(Number.ToText(_, "F0", "en-US"), "BIGINT"),
         // an exact literal keeps every digit; CAST(... AS DECIMAL) without a size would round
         DECIMAL = each Literal(Number.ToText(_, null, "en-US")),
         DOUBLE = each Cast(Number.ToText(_, "G17", "en-US"), "DOUBLE"),
