@@ -71,6 +71,15 @@ class PluginSettingsTest {
   }
 
   @Test
+  void scansAreServerRunsWhenOfferedUnlessTrayIsChosen() throws Exception {
+    assertEquals("auto", read("").scanSource());
+    assertEquals("tray", read("scan.source=Tray\ntray.url=https://tray.example.com:8670\ntray.token=t").scanSource());
+    assertTrue(assertThrows(IllegalArgumentException.class, () -> read("scan.source=tray")).getMessage()
+        .contains("tray.url"));
+    assertThrows(IllegalArgumentException.class, () -> read("scan.source=worker"));
+  }
+
+  @Test
   void theTrayTokenIsDecryptedAndNeverShown() throws Exception {
     PluginSettings s = read("tray.url=https://tray.example.com:8670\ntray.token=ENC:abc\ntray.repository=helix");
     assertEquals("decrypted-abc", s.trayToken());
