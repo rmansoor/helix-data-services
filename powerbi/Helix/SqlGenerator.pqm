@@ -39,13 +39,35 @@ let
         WideVarCharTypes = {"VARCHAR"}
     ],
     DefaultTypes = #table({"Type", "SqlTypeName"}, {
-        {Logical.Type, "BOOLEAN"}, {Int8.Type, "SMALLINT"}, {Int16.Type, "SMALLINT"}, {Int32.Type, "INTEGER"},
-        {Int64.Type, "BIGINT"}, {Single.Type, "DOUBLE"}, {Double.Type, "DOUBLE"}, {Decimal.Type, "DECIMAL"},
+        // one row per SQL type
+        {Logical.Type, "BOOLEAN"}, {Int16.Type, "SMALLINT"}, {Int32.Type, "INTEGER"},
+        {Int64.Type, "BIGINT"}, {Double.Type, "DOUBLE"}, {Decimal.Type, "DECIMAL"},
         {Date.Type, "DATE"}, {Time.Type, "TIME"}, {DateTime.Type, "TIMESTAMP"},
         {DateTimeZone.Type, "TIMESTAMP WITH TIME ZONE"}, {Text.Type, "VARCHAR"}, {Binary.Type, "VARBINARY"}
     }),
 
+    // The SQL-92 base names some functions as ODBC does (CONTAINS, LEFT, dayofmonth, ...). Helix plans standard SQL,
+    // so rename what has a standard spelling and leave the rest to Power Query (Import) instead of folding it.
+    NotFolded = (visitor, rowType, groupKeys, ast) => ...,
+    FunctionOverrides = [
+        Date.Day = "DAYOFMONTH",
+        Date.DayOfWeek = NotFolded,    // M counts Sunday as 0, SQL's DAYOFWEEK as 1
+        Text.Length = "CHAR_LENGTH",
+        Text.Contains = NotFolded,
+        Text.StartsWith = NotFolded,
+        Text.EndsWith = NotFolded,
+        Text.Start = NotFolded,
+        Text.End = NotFolded,
+        Text.Repeat = NotFolded,
+        Text.TrimStart = NotFolded,
+        Text.TrimEnd = NotFolded,
+        Character.FromNumber = NotFolded,
+        Character.ToNumber = NotFolded,
+        Number.Round = NotFolded       // M rounds half to even; SQL's ROUND rounds half away from zero
+    ],
+
     Base = Common[MergeOverrides]("Sql92", [
+        FunctionOverrides = FunctionOverrides,
         SqlGetTypeInfo = SqlGetTypeInfo,
         SqlCapabilities = [LimitClauseKind = LimitClauseKind.LimitOffset, FractionalSecondsScale = 6],
         DefaultTypes = DefaultTypes,
