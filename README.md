@@ -52,6 +52,7 @@ Every third-party dependency must be Apache-2.0, MIT or BSD compatible (see the 
 | `catalog` | CWDI-490 | Published service definitions (`.hds` files), the pipeline-to-SQL type mapping, publish and unpublish, the admin-managed project list, and the in-memory catalog that answers metadata calls without loading pipelines. |
 | `pushdown` | CWDI-493 | Scan requests, the publish-time lineage analysis (which columns pass unchanged from which source), and the worker-side rewrite: Table input SQL wrapped with bound filters and a dialect-aware limit, typed pipeline parameter values. No planner or executor inside, so Tray workers can use it. |
 | `engine` | CWDI-491 | The query engine: Calcite parses, validates and plans; push-down asks each service scan for only the columns, filters and limit it needs; a warm, locked-down DuckDB instance per admission slot runs the whole query over the Arrow scans with memory, thread and spill limits. Cancel, timeouts, plan cache, EXPLAIN. |
+| `flight` | CWDI-494 | The Arrow Flight SQL endpoint: its own TLS listener; sign-in with user/password (a short-lived session token comes back) or a Helix API token, behind a lockout after repeated failures; statements and prepared statements with typed Arrow parameters; metadata from the catalog filtered by the caller's rights; cancel, deadlines and Helix error codes; actions `helix.explain`, `helix.service.annotations`, `helix.ping`, `helix.sign-out`. |
 
 ## Build
 
@@ -61,3 +62,6 @@ mvn -B verify
 
 Java 21. Tests that use Arrow need `--add-opens=java.base/java.nio=ALL-UNNAMED`; the parent pom sets it for Surefire.
 The 50 M-row engine test runs only on request: `mvn -pl engine -am test -Dtest=BigQueryTest -Dhds.big=true -Dsurefire.failIfNoSpecifiedTests=false`.
+The ADBC (Python) client test also runs only on request, with a Python that has `adbc-driver-flightsql`:
+`mvn -pl flight -am test -Dtest=AdbcPythonTest -Dhds.python=/path/to/python -Dsurefire.failIfNoSpecifiedTests=false`.
+The Flight tests make their TLS certificate with the JDK's `keytool` at test time and listen on ports 7740-7799.

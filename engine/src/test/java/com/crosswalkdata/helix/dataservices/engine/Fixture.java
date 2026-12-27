@@ -32,13 +32,13 @@ import org.apache.arrow.vector.ipc.ArrowReader;
 import org.duckdb.DuckDBConnection;
 
 /** A catalog with two published services (orders, customers) backed by generated data, plus a plain-DuckDB baseline. */
-final class Fixture {
-  final ServiceCatalog catalog;
-  final Publisher publisher;
-  final Map<String, GeneratedData> data = new ConcurrentHashMap<>();
-  final ServiceSources sources;
+public final class Fixture {
+  public final ServiceCatalog catalog;
+  public final Publisher publisher;
+  public final Map<String, GeneratedData> data = new ConcurrentHashMap<>();
+  public final ServiceSources sources;
 
-  Fixture(Path dir, long orderRows) {
+  public Fixture(Path dir, long orderRows) {
     FileSystemDefinitionStore store = new FileSystemDefinitionStore(dir.resolve("repo"));
     catalog = new ServiceCatalog(store, new ProjectList(List.of("sales")));
     catalog.build();
@@ -58,7 +58,7 @@ final class Fixture {
     };
   }
 
-  final Map<String, Integer> failAfter = new ConcurrentHashMap<>();
+  public final Map<String, Integer> failAfter = new ConcurrentHashMap<>();
 
   void publishOrders(String project, String name, List<ServiceDefinition.Lineage> lineage) {
     publish(project, name, "/public/" + project + "/" + name + ".hpl", List.of(
@@ -83,7 +83,7 @@ final class Fixture {
 
   // ------------------------------------------------------------------ rows
 
-  static String norm(Object v) {
+  public static String norm(Object v) {
     if (v == null) return "NULL";
     if (v instanceof BigDecimal b) return b.stripTrailingZeros().toPlainString();
     if (v instanceof Double d) return String.format("%.6f", d);
@@ -92,7 +92,7 @@ final class Fixture {
     return v.toString();
   }
 
-  static List<List<String>> read(ArrowReader r) throws IOException {
+  public static List<List<String>> read(ArrowReader r) throws IOException {
     List<List<String>> out = new ArrayList<>();
     VectorSchemaRoot root = r.getVectorSchemaRoot();
     while (r.loadNextBatch()) {
@@ -111,7 +111,7 @@ final class Fixture {
     return out;
   }
 
-  static List<List<String>> read(ResultSet rs) throws SQLException {
+  public static List<List<String>> read(ResultSet rs) throws SQLException {
     List<List<String>> out = new ArrayList<>();
     int n = rs.getMetaData().getColumnCount();
     while (rs.next()) {
@@ -127,7 +127,7 @@ final class Fixture {
   }
 
   /** A DuckDB database with the services loaded as native tables: the "plain DuckDB" baseline. */
-  Connection baseline(BufferAllocator allocator) throws Exception {
+  public Connection baseline(BufferAllocator allocator) throws Exception {
     Connection c = DriverManager.getConnection("jdbc:duckdb:");
     DuckDBConnection d = c.unwrap(DuckDBConnection.class);
     for (Map.Entry<String, GeneratedData> e : data.entrySet()) {
@@ -144,7 +144,7 @@ final class Fixture {
     return c;
   }
 
-  static List<List<String>> baselineQuery(Connection c, String sql, Object... params) throws SQLException {
+  public static List<List<String>> baselineQuery(Connection c, String sql, Object... params) throws SQLException {
     try (PreparedStatement ps = c.prepareStatement(sql)) {
       for (int i = 0; i < params.length; i++) ps.setObject(i + 1, params[i]);
       try (ResultSet rs = ps.executeQuery()) {
@@ -153,7 +153,7 @@ final class Fixture {
     }
   }
 
-  static Path work(String name) throws IOException {
+  public static Path work(String name) throws IOException {
     return Files.createDirectories(Path.of("target", name)).toAbsolutePath();
   }
 }
