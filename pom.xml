@@ -13,6 +13,7 @@
   <!-- More modules (engine, Flight SQL endpoint, thin JDBC driver, plugin) arrive with their stories. -->
   <modules>
     <module>catalog</module>
+    <module>engine</module>
   </modules>
 
   <licenses>
@@ -27,6 +28,11 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <jackson.version>2.18.6</jackson.version>
     <junit.version>5.11.4</junit.version>
+    <calcite.version>1.42.0</calcite.version>
+    <duckdb.version>2.0.1.0</duckdb.version>
+    <arrow.version>20.0.0</arrow.version>
+    <!-- one Netty for every module; Arrow and gRPC otherwise pull mixed 4.2.x patch levels (CWDI-489 licence scan) -->
+    <netty.version>4.2.20.Final</netty.version>
   </properties>
 
   <dependencyManagement>
@@ -37,6 +43,42 @@
         <version>${jackson.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-bom</artifactId>
+        <version>${netty.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.arrow</groupId>
+        <artifactId>arrow-bom</artifactId>
+        <version>${arrow.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.crosswalkdata.helix</groupId>
+        <artifactId>helix-data-services-catalog</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.calcite</groupId>
+        <artifactId>calcite-core</artifactId>
+        <version>${calcite.version}</version>
+        <exclusions>
+          <!-- only Calcite's JDBC adapter uses it; it brings jakarta.transaction-api (EPL/GPL), see the licence table -->
+          <exclusion>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-dbcp2</artifactId>
+          </exclusion>
+        </exclusions>
+      </dependency>
+      <dependency>
+        <groupId>org.duckdb</groupId>
+        <artifactId>duckdb_jdbc</artifactId>
+        <version>${duckdb.version}</version>
       </dependency>
       <dependency>
         <groupId>org.junit</groupId>
