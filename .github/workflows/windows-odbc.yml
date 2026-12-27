@@ -35,7 +35,8 @@ jobs:
           .\windows\setup-odbc-test.ps1 -Ref $ref
           $report = Get-Content C:\HelixSandbox\logs\odbc-check.txt -Raw
           Add-Content $env:GITHUB_STEP_SUMMARY ("``````" + "`n" + $report + "`n" + "``````")
-          if ($report -match "(?m)^FAIL") { Write-Host "::warning::some ODBC checks failed; see the summary" }
+          # KNOWN lines are driver limitations the guide documents; FAIL lines fail the job
+          if ($report -match "(?m)^FAIL") { Write-Host "::error::some ODBC checks failed; see the summary"; exit 1 }
       - name: Sandbox log
         if: ${{ always() }}
         shell: powershell

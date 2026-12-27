@@ -14,7 +14,14 @@ public static class HelixOdbcCheck
     const string Driver = "Apache Arrow Flight SQL ODBC Driver";
 
     static List<string> lines;
-    static int passed, failed;
+    static int passed, failed, known;
+
+    /// A driver limitation the guide documents: reported as KNOWN, not as a failure, when the driver says so.
+    static bool IsKnownLimit(Exception e)
+    {
+        string m = Flatten(e);
+        return m.Contains("IM001") || m.Contains("is not implemented");
+    }
 
     static void Check(string name, Func<string> test)
     {
@@ -27,6 +34,12 @@ public static class HelixOdbcCheck
         }
         catch (Exception e)
         {
+            if (IsKnownLimit(e))
+            {
+                known++;
+                lines.Add("KNOWN " + name + " (" + w.ElapsedMilliseconds + " ms): driver limitation: " + Flatten(e));
+                return;
+            }
             failed++;
             lines.Add("FAIL  " + name + " (" + w.ElapsedMilliseconds + " ms): " + Flatten(e));
         }
@@ -97,6 +110,7 @@ public static class HelixOdbcCheck
         lines = new List<string>();
         passed = 0;
         failed = 0;
+        known = 0;
         string analyst = "DSN=" + dsn + ";UID=analyst;PWD=" + analystPassword + ";";
 
         Check("connect with the DSN, user and password", delegate
@@ -109,20 +123,29 @@ public static class HelixOdbcCheck
             }
         });
 
-        Check("catalog: tables (SQLTables)", delegate
+        Check("catalog: services as views (SQLTables, type VIEW)", delegate
         {
             using (OdbcConnection c = new OdbcConnection(analyst))
             {
                 c.Open();
-                DataTable t = c.GetSchema("Tables");
+                DataTable t = c.GetSchema("Views");
                 List<string> names = new List<string>();
                 foreach (DataRow r in t.Rows)
                     names.Add(Show(r["TABLE_CAT"]) + "." + Show(r["TABLE_SCHEM"]) + "." + Show(r["TABLE_NAME"])
-                        + " (" + Show(r["TABLE_TYPE"]) + ")");
+                        + " (" + (t.Columns.Contains("TABLE_TYPE") ? Show(r["TABLE_TYPE"]) : "?") + ")");
                 string all = string.Join(", ", names.ToArray());
                 foreach (string s in new string[] { ".orders ", ".customers ", ".type_samples ", ".orders_slow " })
                     Expect(all.Contains(s), s.Trim() + " in " + all);
                 return all;
+            }
+        });
+
+        Info("catalog: SQLTables with type TABLE (what the .NET \"Tables\" collection asks for)", delegate
+        {
+            using (OdbcConnection c = new OdbcConnection(analyst))
+            {
+                c.Open();
+                return c.GetSchema("Tables").Rows.Count + " rows (services are reported as views)";
             }
         });
 
@@ -322,7 +345,7 @@ public static class HelixOdbcCheck
             using (OdbcConnection c = new OdbcConnection("DSN=" + dsn + ";UID=viewer;PWD=" + viewerPassword + ";"))
             {
                 c.Open();
-                DataTable t = c.GetSchema("Tables");
+                DataTable t = c.GetSchema("Views");
                 List<string> names = new List<string>();
                 foreach (DataRow r in t.Rows) names.Add(Show(r["TABLE_NAME"]));
                 Expect(names.Count == 1 && names[0] == "customers", "only customers, got "
@@ -394,7 +417,8 @@ public static class HelixOdbcCheck
             throw new Exception("a plain-text connection worked");
         });
 
-        lines.Insert(0, "Helix Data Services ODBC check (CWDI-505): " + passed + " passed, " + failed + " failed, "
+        lines.Insert(0, "Helix Data Services ODBC check (CWDI-505): " + passed + " passed, " + failed + " failed, " + known
+            + " known driver limitations, "
             + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + ", " + Environment.OSVersion);
         string report = string.Join(Environment.NewLine, lines.ToArray());
         report = report.Replace(analystPassword, "<analyst password>").Replace(viewerPassword, "<viewer password>")

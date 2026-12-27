@@ -82,10 +82,17 @@ Not supported for now. Excel for Mac needs a macOS ODBC driver built for iODBC, 
 - **Types.** DECIMAL, DATE, TIMESTAMP, BOOLEAN, text and whole numbers arrive with their types; NULL arrives as an
   empty cell. TIMESTAMP values carry no time zone; columns with a time zone cannot be converted
   to text by this driver (Apache Arrow issue GH-47504).
-- **Big imports.** Rows stream in batches; a million rows of ten columns are fine for Excel. Excel's own limit is
+- **Big imports.** Rows stream in batches; a million rows of ten columns are fine for Excel (about 100,000 rows a
+  second through the driver on a small Windows machine, CWDI-505). Excel's own limit is
   1,048,576 rows per sheet; load larger results into the Data Model.
-- **Cancel and timeouts.** Cancelling a refresh, or a query timeout set by the tool, should stop the query on the
-  server; the CWDI-505 test plan records what the driver does.
+- **Services are views.** Helix lists services with the table type VIEW. Tools that ask only for tables (for
+  example .NET's `GetSchema("Tables")`) see none; Excel's Navigator and Microsoft Query show views.
+- **Timeouts work, cancel does not.** A query timeout set by the tool (SQL_ATTR_QUERY_TIMEOUT) becomes a gRPC
+  deadline and stops the query on the server. The 27.0.0 driver does not implement SQLCancel, so a tool's Cancel
+  button cannot stop a running query; Helix's own per-query time limit still applies.
+- **No bound parameters.** The 27.0.0 driver does not implement SQLBindParameter. Microsoft Query parameter queries
+  (`?`) do not work; Excel's Power Query does not need them. Use the Helix JDBC driver or ADBC for prepared
+  statements.
 - **Sign-in errors.** A wrong password shows Helix's message *wrong user name or password*. Several wrong attempts
   lock the user out at that address for a while. Note that this driver repeats a rejected API token in its error
   message, so error dialogs and logs may show it: replace a token that was mistyped somewhere others can see.
