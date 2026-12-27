@@ -9,6 +9,11 @@
     <version>0.1.0-SNAPSHOT</version>
   </parent>
   <artifactId>helix-data-services-engine</artifactId>
+
+  <properties>
+    <!-- only the parent pom and helix-jdbc are published (release.yml) -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
   <name>Helix Data Services: query engine</name>
   <description>Calcite planning and push-down, DuckDB execution over Arrow service scans (CWDI-491).</description>
 

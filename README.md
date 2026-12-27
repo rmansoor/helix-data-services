@@ -37,7 +37,8 @@ scripts/version.sh set 0.2.0-SNAPSHOT
 scripts/version.sh next minor
 ```
 
-Releases need the owner's yes, as for the other Helix plugins.
+Releases need the owner's yes, as for the other Helix plugins. Cutting one is described in
+[RELEASING.md](RELEASING.md).
 
 ## Licence
 
