@@ -417,6 +417,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
                    ServerStreamListener listener) {
     executions.incrementAndGet();
     long started = System.nanoTime();
+    java.time.Instant startedAt = java.time.Instant.now();
     io.grpc.Deadline deadline = io.grpc.Context.current().getDeadline();
     Duration timeout = deadline == null ? null
         : Duration.ofMillis(Math.max(1, deadline.timeRemaining(TimeUnit.MILLISECONDS)));
@@ -424,9 +425,11 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     try {
       rq = engine.execute(plan, params, allocator, timeout, m.maxRows(), m.caller().user());
     } catch (EngineException e) {
+      history(null, plan, m.caller().user(), startedAt, started, 0, e.code(), e.getMessage());
       listener.error(FlightErrors.from(e));
       return;
     } catch (Exception e) {
+      history(null, plan, m.caller().user(), startedAt, started, 0, "HDS-EXECUTE", firstLine(e));
       listener.error(FlightErrors.error(CallStatus.INTERNAL, "HDS-EXECUTE", firstLine(e)));
       return;
     }
@@ -440,6 +443,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     long rows = 0;
     int batches = 0;
     String outcome = "OK";
+    String message = null;
     Schema declared = schemaOf(plan);
     try (rq; VectorSchemaRoot out = VectorSchemaRoot.create(declared, allocator)) {
       BackpressureStrategy.CallbackBackpressureStrategy bp = new BackpressureStrategy.CallbackBackpressureStrategy();
@@ -476,6 +480,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     } catch (Throwable e) {
       EngineException ee = rq.translate(e);
       outcome = ee.code();
+      message = ee.getMessage();
       try {
         listener.error(FlightErrors.from(ee));
       } catch (RuntimeException ignored) {
@@ -489,6 +494,20 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
       });
       LOG.log(Level.DEBUG, "query {0} by {1}: {2}, {3} rows in {4} ms", rq.id, m.caller().user(), outcome, rows,
           (System.nanoTime() - started) / 1_000_000);
+      history(rq, plan, m.caller().user(), startedAt, started, rows, outcome, message);
+    }
+  }
+
+  /** One line in the query history (CWDI-499), after the query's own state is gone. Never fails the call. */
+  private void history(RunningQuery rq, PlannedQuery plan, String user, java.time.Instant startedAt, long started,
+                       long rows, String outcome, String message) {
+    try {
+      engine.history().record(new com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry(
+          rq == null ? 0 : rq.id, user, startedAt, rq == null ? 0 : rq.queueMillis(),
+          (System.nanoTime() - started) / 1_000_000, rows, outcome, message, plan.explain(),
+          rq == null ? 0 : rq.maxSpillBytes(), rq == null ? List.of() : rq.historyScans()));
+    } catch (RuntimeException e) {
+      LOG.log(Level.WARNING, "query history: " + e);
     }
   }
 

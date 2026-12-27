@@ -41,13 +41,14 @@ import java.util.function.UnaryOperator;
  * @param queueTimeout     how long a query waits to start before HDS-BUSY
  * @param idleStream       a query whose client reads none of its rows for this long is stopped (HDS-TIMEOUT); zero for
  *                         no limit
+ * @param historyDays      how many days the query history keeps
  */
 public record PluginSettings(boolean enabled, String host, int port, Path certificateChain, Path privateKey,
                              List<String> projects, int slots, String memoryLimit, String maxTempSize, int threads,
                              Duration statementTimeout, Duration refresh, URI tray, String trayToken,
                              String trayRepository, long scanMaxRows, long scanMaxBytes, int scanMaxSeconds,
                              Duration scanStartTimeout, String scanSource, int maxPerUser, int maxPerService,
-                             Duration queueTimeout, Duration idleStream) {
+                             Duration queueTimeout, Duration idleStream, int historyDays) {
 
   public static final String FILE = "data-services.properties";
 
@@ -56,7 +57,7 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
       "engine.timeoutSeconds", "catalog.refreshSeconds", "tray.url", "tray.token", "tray.repository",
       "scan.maxRows", "scan.maxBytes", "scan.maxSeconds", "scan.startTimeoutSeconds",
       "scan.source", "engine.maxPerUser", "engine.maxPerService", "engine.queueSeconds",
-      "flight.idleStreamSeconds");
+      "flight.idleStreamSeconds", "history.days");
 
   /** The token is never part of the text form. */
   @Override
@@ -127,7 +128,8 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
         Duration.ofSeconds(number(p, "scan.startTimeoutSeconds", 60, 1, 3_600)), source,
         (int) number(p, "engine.maxPerUser", 4, 0, 256), (int) number(p, "engine.maxPerService", 8, 0, 256),
         Duration.ofSeconds(number(p, "engine.queueSeconds", 30, 0, 3_600)),
-        Duration.ofSeconds(number(p, "flight.idleStreamSeconds", 300, 0, 86_400)));
+        Duration.ofSeconds(number(p, "flight.idleStreamSeconds", 300, 0, 86_400)),
+        (int) number(p, "history.days", 30, 1, 366));
   }
 
   private static String text(Properties p, String key, String dflt) {

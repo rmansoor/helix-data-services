@@ -80,3 +80,9 @@ the database name. See [jdbc.md](jdbc.md).
 A scan that reaches `scan.maxRows`, `scan.maxBytes` or `scan.maxSeconds` (or Tray's `tray.scans.*` limits) fails the
 query with `HDS-ROW-LIMIT`: the result would be cut, and Helix never returns part of a result as if it were all of it.
 JDBC `setMaxRows` is different: it returns exactly that many rows, as JDBC defines.
+
+## Query history
+
+Each query run over Flight SQL is recorded once it ends, including queries refused at admission or that fail. The record keeps the plan as EXPLAIN shows it, what each scan pushed down and what it didn't, the queue wait and total time, rows sent and read, spill, and the outcome (`OK` or the error code and message). It never keeps rows or parameter values. The query's own state is dropped when it ends. Records are kept for `history.days` (default 30) in daily files under the plugin's work folder. Administrators ("Administer data services") read them newest first:
+
+    GET /pentaho/plugin/helix-data-services/api/v1/history?hours=24&user=ann&limit=200

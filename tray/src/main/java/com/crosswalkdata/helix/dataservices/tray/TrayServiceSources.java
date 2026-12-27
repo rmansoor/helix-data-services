@@ -481,6 +481,7 @@ public final class TrayServiceSources implements ServiceSources {
           throw failed("returned " + stats.rowsReturned.get() + " rows, but its source says it sent " + end.rows());
         }
         pushDown = end.pushDown();
+        stats.pushDown = end.pushDown();
         stats.finished = true;
       }
 
