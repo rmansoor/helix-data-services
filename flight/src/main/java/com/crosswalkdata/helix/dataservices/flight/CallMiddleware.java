@@ -155,14 +155,21 @@ public final class CallMiddleware implements FlightServerMiddleware {
       String user = colon < 0 ? decoded : decoded.substring(0, colon);
       String password = colon < 0 ? "" : decoded.substring(colon + 1);
       blockedCheck(address);
+      if (guard.isUserBlocked(address, user)) {
+        LOG.log(Level.WARNING, "Data services sign-in refused: user ''{0}'' is locked out at {1} after repeated "
+            + "failures", printable(user), address);
+        throw FlightErrors.error(CallStatus.UNAUTHENTICATED, "HDS-SIGNIN-LOCKED", "too many failed sign-ins for this "
+            + "user from this address; try again later or ask an administrator to unlock it");
+      }
       Optional<Caller> c = user.isEmpty() ? Optional.empty() : signIn.password(user, password);
       if (c.isEmpty()) {
-        guard.failed(address);
-        LOG.log(Level.WARNING, "Data services sign-in failed for user ''{0}'' from {1} ({2} of {3} allowed failures)",
-            printable(user), address, guard.failures(address), guard.maxFailures());
+        guard.failed(address, user);
+        LOG.log(Level.WARNING, "Data services sign-in failed for user ''{0}'' from {1} ({2} of {3} allowed failures "
+            + "for the address, {4} for the user)", printable(user), address, guard.failures(address),
+            guard.maxFailures(), guard.failures(address, user));
         throw FlightErrors.error(CallStatus.UNAUTHENTICATED, "HDS-SIGNIN", "wrong user name or password");
       }
-      guard.succeeded(address);
+      guard.succeeded(address, user);
       return c.get();
     }
 
