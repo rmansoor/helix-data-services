@@ -16,14 +16,17 @@ import java.time.Duration;
  * @param admissionWait          how long a query waits for a free slot before HDS-BUSY
  * @param queriesPerInstance     a slot's executor instance is replaced after this many queries (bounds any leak)
  * @param planCacheSize          cached plans
+ * @param maxPerUser             queries one user may run at once; 0 for no limit of its own (CWDI-499)
+ * @param maxPerService          queries that may read one service at once; 0 for no limit of its own (CWDI-499)
  */
 public record EngineSettings(int slots, String memoryLimit, int threads, String maxTempSize, Path workRoot,
                              int resultBatchRows, Duration defaultTimeout, Duration admissionWait,
-                             int queriesPerInstance, int planCacheSize) {
+                             int queriesPerInstance, int planCacheSize, int maxPerUser, int maxPerService) {
 
   public EngineSettings {
     if (slots < 1) throw new IllegalArgumentException("slots must be at least 1");
     if (threads < 1) throw new IllegalArgumentException("threads must be at least 1");
+    if (maxPerUser < 0 || maxPerService < 0) throw new IllegalArgumentException("admission limits can't be negative");
     checkSize(memoryLimit);
     checkSize(maxTempSize);
   }
@@ -37,31 +40,37 @@ public record EngineSettings(int slots, String memoryLimit, int threads, String 
 
   public static EngineSettings defaults(Path workRoot) {
     return new EngineSettings(4, "512MB", 4, "8GB", workRoot, 65_536, Duration.ofMinutes(5), Duration.ofSeconds(30),
-        1_000, 500);
+        1_000, 500, 4, 8);
   }
 
   public EngineSettings withSlots(int s) {
     return new EngineSettings(s, memoryLimit, threads, maxTempSize, workRoot, resultBatchRows, defaultTimeout,
-        admissionWait, queriesPerInstance, planCacheSize);
+        admissionWait, queriesPerInstance, planCacheSize, maxPerUser, maxPerService);
   }
 
   public EngineSettings withMemory(String memory, String temp) {
     return new EngineSettings(slots, memory, threads, temp, workRoot, resultBatchRows, defaultTimeout, admissionWait,
-        queriesPerInstance, planCacheSize);
+        queriesPerInstance, planCacheSize, maxPerUser, maxPerService);
   }
 
   public EngineSettings withThreads(int t) {
     return new EngineSettings(slots, memoryLimit, t, maxTempSize, workRoot, resultBatchRows, defaultTimeout,
-        admissionWait, queriesPerInstance, planCacheSize);
+        admissionWait, queriesPerInstance, planCacheSize, maxPerUser, maxPerService);
   }
 
   public EngineSettings withTimeouts(Duration statement, Duration admission) {
     return new EngineSettings(slots, memoryLimit, threads, maxTempSize, workRoot, resultBatchRows, statement,
-        admission, queriesPerInstance, planCacheSize);
+        admission, queriesPerInstance, planCacheSize, maxPerUser, maxPerService);
   }
 
   public EngineSettings withQueriesPerInstance(int n) {
     return new EngineSettings(slots, memoryLimit, threads, maxTempSize, workRoot, resultBatchRows, defaultTimeout,
-        admissionWait, n, planCacheSize);
+        admissionWait, n, planCacheSize, maxPerUser, maxPerService);
+  }
+
+  /** Per-user and per-service admission limits (design 12: 4 and 8 by default); 0 for no limit of its own. */
+  public EngineSettings withAdmission(int perUser, int perService) {
+    return new EngineSettings(slots, memoryLimit, threads, maxTempSize, workRoot, resultBatchRows, defaultTimeout,
+        admissionWait, queriesPerInstance, planCacheSize, perUser, perService);
   }
 }

@@ -34,6 +34,18 @@ class PluginSettingsTest {
     assertNull(s.tray());
     assertEquals(1_000_000, s.scanMaxRows());
     assertEquals(List.of(), s.projects());
+    assertEquals(4, s.maxPerUser());
+    assertEquals(8, s.maxPerService());
+    assertEquals(Duration.ofSeconds(30), s.queueTimeout());
+  }
+
+  @Test
+  void admissionLimitsAreRead() throws Exception {
+    PluginSettings s = read("engine.maxPerUser=0\nengine.maxPerService=2\nengine.queueSeconds=5\n");
+    assertEquals(0, s.maxPerUser());
+    assertEquals(2, s.maxPerService());
+    assertEquals(Duration.ofSeconds(5), s.queueTimeout());
+    assertThrows(IllegalArgumentException.class, () -> read("engine.maxPerUser=-1\n"));
   }
 
   @Test

@@ -190,6 +190,33 @@ class ResourceTest {
     b.close();
   }
 
+  /** CWDI-499: the per-user and per-service limits hold at the engine, and a refused query frees nothing it lacks. */
+  @Test
+  void admissionHoldsPerUserAndPerServiceLimits() throws Exception {
+    try (QueryEngine e = new QueryEngine(fx.catalog, fx.sources, EngineSettings.defaults(dir.resolve("w-adm"))
+        .withSlots(3).withAdmission(1, 2).withTimeouts(Duration.ZERO, Duration.ofMillis(200)))) {
+      PlannedQuery orders = e.prepare("SELECT COUNT(*) AS n FROM orders", QueryContext.ALL);
+      PlannedQuery one = e.prepare("SELECT 1 AS x", QueryContext.ALL);
+      RunningQuery ann = e.execute(orders, List.of(), allocator, null, 0, "ann");
+      EngineException perUser = assertThrows(EngineException.class,
+          () -> e.execute(one, List.of(), allocator, null, 0, "ann"));
+      assertEquals("HDS-BUSY", perUser.code());
+      assertTrue(perUser.getMessage().contains("per-user limit"), perUser.getMessage());
+      RunningQuery bob = e.execute(orders, List.of(), allocator, null, 0, "bob");
+      EngineException perService = assertThrows(EngineException.class,
+          () -> e.execute(orders, List.of(), allocator, null, 0, "cid"));
+      assertTrue(perService.getMessage().contains("main.orders"), perService.getMessage());
+      try (RunningQuery cid = e.execute(one, List.of(), allocator, null, 0, "cid")) {
+        assertEquals(List.of(List.of("1")), Fixture.read(cid.result()));
+      }
+      assertEquals(2, e.runningQueries());
+      ann.close();
+      bob.close();
+      assertEquals(0, e.runningQueries());
+      assertEquals(3, e.freeSlots());
+    }
+  }
+
   /** GROUP BY on 3M distinct keys with a 64 MB limit: completes by spilling; Java heap barely moves. */
   @Test
   void memoryLimitSpills() throws Exception {

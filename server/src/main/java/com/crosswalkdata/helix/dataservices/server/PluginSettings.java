@@ -36,12 +36,16 @@ import java.util.function.UnaryOperator;
  * @param scanStartTimeout how long to wait for Tray to start a scan
  * @param scanSource       {@code auto}: scans are runs of this server when it offers them (CWDI-513), else go to
  *                         {@code tray.url}; {@code tray}: always to {@code tray.url}
+ * @param maxPerUser       queries one user may run at once; 0 for no limit of its own (CWDI-499)
+ * @param maxPerService    queries that may read one service at once; 0 for no limit of its own
+ * @param queueTimeout     how long a query waits to start before HDS-BUSY
  */
 public record PluginSettings(boolean enabled, String host, int port, Path certificateChain, Path privateKey,
                              List<String> projects, int slots, String memoryLimit, String maxTempSize, int threads,
                              Duration statementTimeout, Duration refresh, URI tray, String trayToken,
                              String trayRepository, long scanMaxRows, long scanMaxBytes, int scanMaxSeconds,
-                             Duration scanStartTimeout, String scanSource) {
+                             Duration scanStartTimeout, String scanSource, int maxPerUser, int maxPerService,
+                             Duration queueTimeout) {
 
   public static final String FILE = "data-services.properties";
 
@@ -49,7 +53,7 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
       "tls.privateKey", "projects", "engine.slots", "engine.memory", "engine.temp", "engine.threads",
       "engine.timeoutSeconds", "catalog.refreshSeconds", "tray.url", "tray.token", "tray.repository",
       "scan.maxRows", "scan.maxBytes", "scan.maxSeconds", "scan.startTimeoutSeconds",
-      "scan.source");
+      "scan.source", "engine.maxPerUser", "engine.maxPerService", "engine.queueSeconds");
 
   /** The token is never part of the text form. */
   @Override
@@ -117,7 +121,9 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
         trayUrl, token.isEmpty() ? null : token, repository.isEmpty() ? null : repository,
         number(p, "scan.maxRows", 1_000_000, 1, 10_000_000), number(p, "scan.maxBytes", 1L << 30, 1, 1L << 40),
         (int) number(p, "scan.maxSeconds", 600, 1, 86_400),
-        Duration.ofSeconds(number(p, "scan.startTimeoutSeconds", 60, 1, 3_600)), source);
+        Duration.ofSeconds(number(p, "scan.startTimeoutSeconds", 60, 1, 3_600)), source,
+        (int) number(p, "engine.maxPerUser", 4, 0, 256), (int) number(p, "engine.maxPerService", 8, 0, 256),
+        Duration.ofSeconds(number(p, "engine.queueSeconds", 30, 0, 3_600)));
   }
 
   private static String text(Properties p, String key, String dflt) {

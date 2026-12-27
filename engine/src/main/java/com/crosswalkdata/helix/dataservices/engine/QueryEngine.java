@@ -37,6 +37,7 @@ public final class QueryEngine implements AutoCloseable {
   private final EngineSettings settings;
   private final QueryPlanner planner;
   private final ExecutorPool pool;
+  private final Admission admission;
   private final ScheduledExecutorService timer = Executors.newScheduledThreadPool(1, r -> {
     Thread t = new Thread(r, "hds-engine-timer");
     t.setDaemon(true);
@@ -50,6 +51,8 @@ public final class QueryEngine implements AutoCloseable {
     this.settings = settings;
     this.planner = new QueryPlanner(catalog, settings.planCacheSize());
     this.pool = new ExecutorPool(settings);
+    this.admission = new Admission(settings.slots(), settings.maxPerUser(), settings.maxPerService(),
+        settings.admissionWait());
   }
 
   public QueryPlanner planner() {
@@ -69,6 +72,16 @@ public final class QueryEngine implements AutoCloseable {
     return pool.freeSlots();
   }
 
+  /** Queries running now (admitted, not yet closed). */
+  public int runningQueries() {
+    return admission.running();
+  }
+
+  /** Queries waiting in the admission queue now. */
+  public int queuedQueries() {
+    return admission.queued();
+  }
+
   /** Parses, validates and plans; the result and parameter types are known from here on. */
   public PlannedQuery prepare(String sql, QueryContext ctx) {
     SQL_LOG.log(System.Logger.Level.DEBUG, "SQL in project {0}: {1}", ctx.defaultProject(), sql);
@@ -76,7 +89,8 @@ public final class QueryEngine implements AutoCloseable {
   }
 
   /**
-   * Admits the query (waits for a free slot), starts its scans and returns its handle. Nothing in here waits for a
+   * Admits the query (waits up to the queue timeout for room under the global, per-user and per-service limits, else
+   * HDS-BUSY), starts its scans and returns its handle. Nothing in here waits for a
    * source; execution happens in {@link RunningQuery#result()}.
    *
    * @param timeout statement timeout; null for the default, zero for none
@@ -114,8 +128,17 @@ public final class QueryEngine implements AutoCloseable {
       }
     }
     List<Object> normalised = params.stream().map(QueryEngine::normalise).toList();
-    ExecutorPool.Lease lease = pool.acquire();
-    RunningQuery rq = new RunningQuery(plan, params, lease, allocator, settings.resultBatchRows(), maxRows);
+    java.util.Set<String> services = new java.util.LinkedHashSet<>();
+    plan.scans().forEach(sp -> services.add(sp.service().definition().qualifiedName()));
+    Admission.Ticket ticket = admission.admit(user, services);
+    ExecutorPool.Lease lease;
+    try {
+      lease = pool.acquire(); // admission keeps at most one query per slot, so a slot is free or freeing
+    } catch (SQLException | RuntimeException e) {
+      ticket.close();
+      throw e;
+    }
+    RunningQuery rq = new RunningQuery(plan, params, lease, allocator, settings.resultBatchRows(), maxRows, ticket);
     try {
       Duration t = timeout == null ? settings.defaultTimeout() : timeout;
       if (!t.isZero() && !t.isNegative()) {
