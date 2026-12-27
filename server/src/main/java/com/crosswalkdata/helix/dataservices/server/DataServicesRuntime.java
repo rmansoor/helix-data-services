@@ -43,6 +43,11 @@ final class DataServicesRuntime implements AutoCloseable {
   private final HelixFlightServer flight;
   private final ScheduledExecutorService poller;
 
+  /** Where the engine records finished queries. */
+  com.crosswalkdata.helix.dataservices.engine.QueryHistory history() {
+    return engine.history();
+  }
+
   /** The running instance, or null when the endpoint is off or not started (yet). */
   static DataServicesRuntime current() {
     return current;
@@ -80,6 +85,8 @@ final class DataServicesRuntime implements AutoCloseable {
         .withSlots(settings.slots()).withMemory(settings.memoryLimit(), settings.maxTempSize())
         .withThreads(settings.threads()).withTimeouts(settings.statementTimeout(), settings.queueTimeout())
         .withAdmission(settings.maxPerUser(), settings.maxPerService()));
+    engine.history(new com.crosswalkdata.helix.dataservices.engine.FileQueryHistory(work.resolve("history"),
+        settings.historyDays(), Clock.systemUTC()));
     HelixFlightServer started = null;
     try {
       started = new HelixFlightServer(engine, catalog, new PlatformSignIn(server, access),

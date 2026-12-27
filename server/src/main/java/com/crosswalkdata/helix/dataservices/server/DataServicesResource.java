@@ -34,14 +34,62 @@ public class DataServicesResource {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   private final Supplier<HelixServer> server;
+  private final Supplier<com.crosswalkdata.helix.dataservices.engine.QueryHistory> history;
 
   public DataServicesResource() {
-    this(PentahoHelixServer::new);
+    this(PentahoHelixServer::new, () -> {
+      DataServicesRuntime r = DataServicesRuntime.current();
+      return r == null ? null : r.history();
+    });
   }
 
   DataServicesResource(Supplier<HelixServer> server) {
-    this.server = server;
+    this(server, () -> null);
   }
+
+  DataServicesResource(Supplier<HelixServer> server,
+                       Supplier<com.crosswalkdata.helix.dataservices.engine.QueryHistory> history) {
+    this.server = server;
+    this.history = history;
+  }
+
+  /**
+   * The query history (CWDI-499), newest first: plan, push-down decisions, timings, row counts and outcome of each
+   * query, never values. Administrators only ("Administer data services").
+   *
+   * @param user  only this user's queries; empty for all
+   * @param hours how far back, at most the retention time
+   * @param limit at most this many entries (1 to 1,000)
+   */
+  @GET
+  @Path("/history")
+  @Produces(MediaType.APPLICATION_JSON)
+  public Response history(@jakarta.ws.rs.QueryParam("user") String user,
+                          @jakarta.ws.rs.QueryParam("hours") @jakarta.ws.rs.DefaultValue("24") int hours,
+                          @jakarta.ws.rs.QueryParam("limit") @jakarta.ws.rs.DefaultValue("200") int limit)
+      throws IOException {
+    HelixServer s = server.get();
+    if (!s.isAllowed(PlatformAccess.ADMIN)) {
+      return Response.status(Response.Status.FORBIDDEN).type(MediaType.TEXT_PLAIN)
+          .entity("needs the \"Administer data services\" permission").build();
+    }
+    if (hours < 1 || hours > 24 * 366 || limit < 1 || limit > 1_000) {
+      return Response.status(Response.Status.BAD_REQUEST).type(MediaType.TEXT_PLAIN)
+          .entity("hours must be from 1 to 8784 and limit from 1 to 1000").build();
+    }
+    com.crosswalkdata.helix.dataservices.engine.QueryHistory h = history.get();
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("running", h != null);
+    java.time.Instant now = java.time.Instant.now();
+    out.put("queries", h == null ? List.of() : h.read(now.minus(java.time.Duration.ofHours(hours)), now,
+        user == null || user.isBlank() ? null : user.trim(), limit));
+    return Response.ok(HISTORY_JSON.writeValueAsString(out), MediaType.APPLICATION_JSON)
+        .header("Cache-Control", "no-store").build();
+  }
+
+  private static final ObjectMapper HISTORY_JSON = new ObjectMapper()
+      .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+      .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
   /** The thin JDBC driver jar, as shipped with this plugin. */
   @GET

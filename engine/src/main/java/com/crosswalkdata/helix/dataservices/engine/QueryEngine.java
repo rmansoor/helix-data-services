@@ -38,6 +38,7 @@ public final class QueryEngine implements AutoCloseable {
   private final QueryPlanner planner;
   private final ExecutorPool pool;
   private final Admission admission;
+  private volatile QueryHistory history = QueryHistory.NONE;
   private final ScheduledExecutorService timer = Executors.newScheduledThreadPool(1, r -> {
     Thread t = new Thread(r, "hds-engine-timer");
     t.setDaemon(true);
@@ -70,6 +71,15 @@ public final class QueryEngine implements AutoCloseable {
 
   public int freeSlots() {
     return pool.freeSlots();
+  }
+
+  /** Where finished queries are recorded (CWDI-499); none by default. */
+  public QueryHistory history() {
+    return history;
+  }
+
+  public void history(QueryHistory h) {
+    this.history = h == null ? QueryHistory.NONE : h;
   }
 
   /** Queries running now (admitted, not yet closed). */
@@ -130,7 +140,9 @@ public final class QueryEngine implements AutoCloseable {
     List<Object> normalised = params.stream().map(QueryEngine::normalise).toList();
     java.util.Set<String> services = new java.util.LinkedHashSet<>();
     plan.scans().forEach(sp -> services.add(sp.service().definition().qualifiedName()));
+    long asked = System.nanoTime();
     Admission.Ticket ticket = admission.admit(user, services);
+    long queueMillis = (System.nanoTime() - asked) / 1_000_000;
     ExecutorPool.Lease lease;
     try {
       lease = pool.acquire(); // admission keeps at most one query per slot, so a slot is free or freeing
@@ -139,6 +151,7 @@ public final class QueryEngine implements AutoCloseable {
       throw e;
     }
     RunningQuery rq = new RunningQuery(plan, params, lease, allocator, settings.resultBatchRows(), maxRows, ticket);
+    rq.queueMillis = queueMillis;
     try {
       Duration t = timeout == null ? settings.defaultTimeout() : timeout;
       if (!t.isZero() && !t.isNegative()) {

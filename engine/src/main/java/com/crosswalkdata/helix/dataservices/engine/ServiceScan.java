@@ -34,5 +34,7 @@ public interface ServiceScan extends AutoCloseable {
     public volatile long cancelledAtNanos;
     public volatile long stoppedAtNanos;
     public volatile boolean finished;
+    /** What the source did with the push-down, as its end says (such as {@code applied}); null when unknown. */
+    public volatile String pushDown;
   }
 }

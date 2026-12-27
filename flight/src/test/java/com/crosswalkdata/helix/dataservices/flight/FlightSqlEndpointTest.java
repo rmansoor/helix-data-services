@@ -3,6 +3,7 @@ package com.crosswalkdata.helix.dataservices.flight;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -326,6 +327,55 @@ class FlightSqlEndpointTest {
       System.out.printf("CANCEL over Flight: source stopped %d ms after the cancel request%n", stopMs / 1_000_000);
     } finally {
       t.fx.data.put("orders", before);
+    }
+  }
+
+  /** CWDI-499: every query run over Flight goes into the history, also one that fails. */
+  @Test
+  void queriesAreRecordedInTheHistory() throws Exception {
+    List<com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry> recorded =
+        new java.util.concurrent.CopyOnWriteArrayList<>();
+    t.engine.history(new com.crosswalkdata.helix.dataservices.engine.QueryHistory() {
+      @Override
+      public void record(Entry entry) {
+        recorded.add(entry);
+      }
+
+      @Override
+      public List<Entry> read(java.time.Instant from, java.time.Instant to, String user, int limit) {
+        return List.of();
+      }
+    });
+    try (FlightClient fc = client(); FlightSqlClient sql = new FlightSqlClient(fc)) {
+      CallOption auth = signIn(fc, "analyst");
+      FlightInfo ok = sql.execute("SELECT region, COUNT(*) AS n FROM orders WHERE status = 'SHIPPED' GROUP BY region",
+          auth);
+      try (FlightStream s = sql.getStream(ok.getEndpoints().get(0).getTicket(), auth)) {
+        while (s.next()) {
+          // drain
+        }
+      }
+      FlightInfo bad = sql.execute("SELECT CAST(region AS INTEGER) AS r FROM orders", auth);
+      assertThrows(FlightRuntimeException.class, () -> {
+        try (FlightStream s = sql.getStream(bad.getEndpoints().get(0).getTicket(), auth)) {
+          while (s.next()) {
+            // the error comes here
+          }
+        }
+      });
+      assertTrue(FlightTestSupport.eventually(() -> recorded.size() == 2, Duration.ofSeconds(5)));
+      var first = recorded.get(0);
+      assertEquals("OK", first.outcome());
+      assertEquals("analyst", first.user());
+      assertTrue(first.rows() > 0);
+      assertEquals("main.orders", first.scans().get(0).service());
+      assertEquals(1, first.scans().get(0).filtersPushed(), "the push-down decision is kept");
+      assertTrue(first.plan().contains("pushed filters"), first.plan());
+      assertNull(first.message());
+      assertEquals("HDS-EXECUTE", recorded.get(1).outcome());
+      assertNotNull(recorded.get(1).message());
+    } finally {
+      t.engine.history(null);
     }
   }
 

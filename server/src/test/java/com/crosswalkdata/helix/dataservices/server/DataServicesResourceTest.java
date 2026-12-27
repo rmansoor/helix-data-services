@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,5 +93,32 @@ class DataServicesResourceTest {
     assertEquals(404, as("ann", resource::driver).getStatus());
     assertTrue(!new ObjectMapper().readTree((String) as("ann", () -> resource.connection(null)).getEntity())
         .has("driver"));
+  }
+
+  /** CWDI-499: administrators read the query history; others can't. */
+  @Test
+  void theHistoryIsForAdministrators() throws Exception {
+    java.time.Instant now = java.time.Instant.now();
+    var h = new com.crosswalkdata.helix.dataservices.engine.FileQueryHistory(dir.resolve("history"), 30,
+        java.time.Clock.systemUTC());
+    h.record(new com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry(7, "ann", now.minusSeconds(5), 0, 25,
+        3, "OK", null, "-- logical plan", 0, List.of()));
+    h.record(new com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry(8, "bob", now.minusSeconds(1), 0, 25,
+        0, "HDS-BUSY", "busy", "-- logical plan", 0, List.of()));
+    DataServicesResource r = new DataServicesResource(() -> server, () -> h);
+    server.permissions.put("ann", Set.of(PlatformAccess.QUERY));
+    server.permissions.put("root", Set.of(PlatformAccess.ADMIN));
+    assertEquals(403, as("ann", () -> r.history(null, 24, 200)).getStatus());
+    Response all = as("root", () -> r.history(null, 24, 200));
+    assertEquals(200, all.getStatus());
+    com.fasterxml.jackson.databind.JsonNode n = new com.fasterxml.jackson.databind.ObjectMapper()
+        .readTree((String) all.getEntity());
+    assertEquals(2, n.get("queries").size());
+    assertEquals("HDS-BUSY", n.get("queries").get(0).get("outcome").asText(), "newest first");
+    assertTrue(n.get("queries").get(0).get("started").isTextual(), "times as ISO text");
+    Response annOnly = as("root", () -> r.history("ann", 24, 200));
+    assertEquals(1, new com.fasterxml.jackson.databind.ObjectMapper().readTree((String) annOnly.getEntity())
+        .get("queries").size());
+    assertEquals(400, as("root", () -> r.history(null, 0, 200)).getStatus());
   }
 }

@@ -41,6 +41,8 @@ public final class RunningQuery implements AutoCloseable {
   private final List<ArrowArrayStream> streams = new ArrayList<>();
   private final AtomicLong maxSpillBytes = new AtomicLong();
   ScheduledFuture<?> timeoutTask;
+  /** How long the query waited for admission, in milliseconds. */
+  volatile long queueMillis;
   private ScheduledFuture<?> spillMonitor;
   private volatile String stopCode;
   private volatile long cancelledAtNanos;
@@ -82,6 +84,23 @@ public final class RunningQuery implements AutoCloseable {
   /** The scans by executor relation name. */
   public Map<String, ServiceScan> scans() {
     return scans;
+  }
+
+  public long queueMillis() {
+    return queueMillis;
+  }
+
+  /** The history's view of the scans: what each was asked and what it did. No values. */
+  public List<QueryHistory.Scan> historyScans() {
+    List<QueryHistory.Scan> out = new ArrayList<>();
+    for (PlannedQuery.ScanPlan sp : plan.scans()) {
+      ServiceScan s = scans.get(sp.relation());
+      ScanRequest r = requests.get(sp.relation());
+      out.add(new QueryHistory.Scan(sp.service().definition().qualifiedName(),
+          s == null ? 0 : s.stats().rowsRead.get(), s != null && s.stats().finished, s == null ? null : s.stats().pushDown,
+          sp.notPushed(), r == null ? null : r.limit(), r == null ? 0 : r.filters().size()));
+    }
+    return out;
   }
 
   public long maxSpillBytes() {
