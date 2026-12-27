@@ -121,6 +121,8 @@ GetServices = (ctx as record, project as text) as table =>
         withNative = Table.View(null, [
             GetType = () => Value.Type(nav),
             GetRows = () => nav,
+            // picking a service in the navigator happens here, so it never counts as a folding failure
+            OnSelectRows = (selector) => Table.SelectRows(nav, selector),
             OnNativeQuery = (query, parameters, options) =>
                 if parameters <> null and Record.FieldCount(parameters) > 0 then
                     ...
@@ -165,8 +167,20 @@ ColumnType = (dataType as text, isNullable as text, length, precision, scale) as
 // Value.NativeQuery on a project: the SQL runs as written, and steps after it still fold.
 NativeQuery = (ctx as record, query as text) as table =>
     let
-        shape = ctx[Execute]("SELECT * FROM (" & query & ") AS ""native"" WHERE 1 = 0"),
-        resultType = Value.Type(Table.Buffer(shape))
+        shape = Table.Schema(Table.Buffer(ctx[Execute]("SELECT * FROM (" & query & ") AS ""native"" WHERE 1 = 0"))),
+        // SqlView needs the native type of every column; the empty result gives its Power Query type
+        native = [#"Int64.Type" = "BIGINT", #"Int32.Type" = "INTEGER", #"Int16.Type" = "SMALLINT",
+            #"Int8.Type" = "SMALLINT", #"Number.Type" = "DOUBLE", #"Double.Type" = "DOUBLE", #"Single.Type" = "DOUBLE",
+            #"Decimal.Type" = "DECIMAL", #"Currency.Type" = "DECIMAL", #"Text.Type" = "VARCHAR",
+            #"Logical.Type" = "BOOLEAN", #"Date.Type" = "DATE", #"DateTime.Type" = "TIMESTAMP",
+            #"DateTimeZone.Type" = "TIMESTAMP WITH TIME ZONE", #"Time.Type" = "TIME", #"Binary.Type" = "VARBINARY"],
+        fields = List.Transform(Table.ToRecords(shape), each [
+            Name = [Name],
+            Type = [Type = ColumnType(Record.FieldOrDefault(native, [TypeName], "VARCHAR"),
+                if [IsNullable] then "YES" else "NO", null, null, null), Optional = false]
+        ]),
+        resultType = type table Type.ForRecord(
+            Record.FromList(List.Transform(fields, each [Type]), List.Transform(fields, each [Name])), false)
     in
         ctx[Generator]([Kind = "FromQuery", Query = [Kind = "Verbatim", Query = query], Alias = "native"], resultType, []);
 
