@@ -18,6 +18,10 @@
       <artifactId>helix-data-services-catalog</artifactId>
     </dependency>
     <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-pushdown</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.apache.calcite</groupId>
       <artifactId>calcite-core</artifactId>
     </dependency>

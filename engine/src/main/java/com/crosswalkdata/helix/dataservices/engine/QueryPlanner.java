@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
 import com.crosswalkdata.helix.dataservices.catalog.ServiceDefinition;
 import com.google.common.collect.ImmutableList;
@@ -282,7 +284,7 @@ public final class QueryPlanner {
 
     // push-down: one entry per scan occurrence, then one scan per service
     List<Occurrence> occurrences = new ArrayList<>();
-    collectScans(rel, new ArrayList<>(), occurrences, rexBuilder);
+    collectScans(rel, new ArrayList<>(), occurrences, rexBuilder, true);
     Map<String, List<Occurrence>> byService = new LinkedHashMap<>();
     for (Occurrence o : occurrences) byService.computeIfAbsent(o.table().key(), k -> new ArrayList<>()).add(o);
     List<PlannedQuery.ScanPlan> scans = new ArrayList<>();
@@ -396,18 +398,20 @@ public final class QueryPlanner {
   // ------------------------------------------------------------------ push-down
 
   private record Occurrence(ServiceTable table, Set<String> columns, List<ScanRequest.PushedFilter> filters,
-                            Long limit, List<String> notPushed) {}
+                            Long limit, List<String> notPushed, boolean rootRowForRow,
+                            Map<String, List<Object>> parameters) {}
 
-  private void collectScans(RelNode node, List<RelNode> ancestors, List<Occurrence> out, RexBuilder rb) {
+  private void collectScans(RelNode node, List<RelNode> ancestors, List<Occurrence> out, RexBuilder rb,
+                            boolean topLevel) {
     if (node instanceof TableScan scan) {
-      out.add(analyse(scan, ancestors, rb));
+      out.add(analyse(scan, ancestors, rb, topLevel));
       return;
     }
     // scans inside sub-queries (IN, EXISTS, scalar) are analysed on their own
     node.accept(new RexShuttle() {
       @Override
       public RexNode visitSubQuery(RexSubQuery sq) {
-        collectScans(sq.rel, new ArrayList<>(), out, rb);
+        collectScans(sq.rel, new ArrayList<>(), out, rb, false);
         return sq;
       }
     });
@@ -415,17 +419,19 @@ public final class QueryPlanner {
       List<RelNode> a = new ArrayList<>(ancestors.size() + 1);
       a.add(node);
       a.addAll(ancestors);
-      collectScans(input, a, out, rb);
+      collectScans(input, a, out, rb, topLevel);
     }
   }
 
   /** Walks up from the scan through row-for-row nodes (Project, Filter) and collects what the source can do. */
-  private Occurrence analyse(TableScan scan, List<RelNode> ancestors, RexBuilder rb) {
+  private Occurrence analyse(TableScan scan, List<RelNode> ancestors, RexBuilder rb, boolean topLevel) {
     ServiceTable table = scan.getTable().unwrap(ServiceTable.class);
     List<String> names = scan.getRowType().getFieldNames();
     if (!pushDown) {
-      return new Occurrence(table, new LinkedHashSet<>(names), List.of(), null, List.of("push-down turned off"));
+      return new Occurrence(table, new LinkedHashSet<>(names), List.of(), null, List.of("push-down turned off"),
+          false, Map.of());
     }
+    boolean reachedRoot = true;
     int[] map = new int[names.size()];
     for (int i = 0; i < map.length; i++) map[i] = i;
     Set<String> columns = null;
@@ -464,30 +470,58 @@ public final class QueryPlanner {
         } else {
           notPushed.add("LIMIT (not a literal)");
         }
+        reachedRoot = false;
         break;
       } else {
         if (a instanceof Sort s && s.fetch != null) notPushed.add("top-N LIMIT with ORDER BY (planned for 1.2)");
+        reachedRoot = false;
         break;
       }
       first = false;
     }
     if (columns == null) columns = new LinkedHashSet<>(names);
+    // column-to-parameter mappings: a top-level = or IN on the column also sets the pipeline parameter
+    Map<String, List<Object>> parameters = new LinkedHashMap<>();
+    for (ServiceDefinition.ColumnParameter cp : table.entry.definition().columnParameters()) {
+      for (ScanRequest.PushedFilter f : filters) {
+        if (cp.column().equals(f.column()) && (f.op() == ScanRequest.Op.EQ || f.op() == ScanRequest.Op.IN)
+            && !f.values().contains(null)) {
+          parameters.put(cp.pipelineParameter(), f.values());
+        }
+      }
+    }
     // only transparent columns (lineage) may be filtered at the source
     Set<String> opaque = new LinkedHashSet<>();
     for (ServiceDefinition.Lineage l : table.entry.definition().lineage()) if (!l.transparent()) opaque.add(l.column());
     if (!opaque.isEmpty()) {
       List<ScanRequest.PushedFilter> kept = new ArrayList<>();
       for (ScanRequest.PushedFilter f : filters) {
-        if (opaque.contains(f.column())) notPushed.add(f + " (column is computed by the pipeline)");
-        else kept.add(f);
+        if (f.columns().stream().anyMatch(opaque::contains)) {
+          notPushed.add(f + " (column is computed by the pipeline)");
+        } else {
+          kept.add(f);
+        }
       }
-      if (kept.size() < filters.size()) limit = null;
+      if (kept.size() < filters.size()) {
+        limit = null;
+        allPushed = false;
+      }
       filters = kept;
     }
-    return new Occurrence(table, columns, filters, limit, notPushed);
+    return new Occurrence(table, columns, filters, limit, notPushed, topLevel && reachedRoot && allPushed, parameters);
   }
 
   private static ScanRequest.PushedFilter toPushed(RexNode c, int[] map, List<String> names) {
+    // a bare BOOLEAN column, or NOT of one, is col = TRUE / col = FALSE
+    if (c instanceof RexInputRef && c.getType().getSqlTypeName() == SqlTypeName.BOOLEAN) {
+      String col = column(c, map, names);
+      return col == null ? null : new ScanRequest.PushedFilter(col, ScanRequest.Op.EQ, List.of(Boolean.TRUE));
+    }
+    if (c instanceof RexCall not && not.getKind() == SqlKind.NOT && not.getOperands().get(0) instanceof RexInputRef r
+        && r.getType().getSqlTypeName() == SqlTypeName.BOOLEAN) {
+      String col = column(r, map, names);
+      return col == null ? null : new ScanRequest.PushedFilter(col, ScanRequest.Op.EQ, List.of(Boolean.FALSE));
+    }
     if (!(c instanceof RexCall call)) return null;
     SqlKind k = call.getKind();
     switch (k) {
@@ -518,18 +552,31 @@ public final class QueryPlanner {
         };
         return new ScanRequest.PushedFilter(col, o, Collections.singletonList(v));
       }
-      case OR -> { // col = a OR col = b ... -> IN
-        String col = null;
-        List<Object> values = new ArrayList<>();
+      case OR -> { // pushed only as a whole: every branch must be pushable
+        List<ScanRequest.PushedFilter> branches = new ArrayList<>();
         for (RexNode o : call.getOperands()) {
-          if (!(o instanceof RexCall eq) || eq.getKind() != SqlKind.EQUALS) return null;
-          String c0 = column(eq.getOperands().get(0), map, names);
-          Object v = value(eq.getOperands().get(1));
-          if (c0 == null || v == NOT_A_VALUE || (col != null && !col.equals(c0))) return null;
-          col = c0;
-          values.add(v);
+          ScanRequest.PushedFilter b = toPushed(o, map, names);
+          if (b == null) return null;
+          branches.add(b);
         }
-        return new ScanRequest.PushedFilter(col, ScanRequest.Op.IN, values);
+        String col = branches.get(0).column();
+        boolean sameColumnEquals = col != null && branches.stream()
+            .allMatch(b -> b.op() == ScanRequest.Op.EQ && col.equals(b.column()));
+        if (sameColumnEquals) { // col = a OR col = b ... -> IN
+          List<Object> values = new ArrayList<>();
+          branches.forEach(b -> values.add(b.values().get(0)));
+          return new ScanRequest.PushedFilter(col, ScanRequest.Op.IN, values);
+        }
+        return ScanRequest.PushedFilter.or(branches);
+      }
+      case AND -> { // inside an OR branch
+        List<ScanRequest.PushedFilter> terms = new ArrayList<>();
+        for (RexNode o : call.getOperands()) {
+          ScanRequest.PushedFilter t = toPushed(o, map, names);
+          if (t == null) return null;
+          terms.add(t);
+        }
+        return ScanRequest.PushedFilter.and(terms);
       }
       case LIKE -> {
         String col = column(call.getOperands().get(0), map, names);
@@ -589,9 +636,16 @@ public final class QueryPlanner {
       }
       limit = null;
     }
+    Map<String, List<Object>> parameters = group.get(0).parameters();
+    if (group.size() > 1 && !group.stream().allMatch(o -> o.parameters().equals(group.get(0).parameters()))) {
+      notPushed.add("pipeline parameters differ between the " + group.size() + " references; none set");
+      parameters = Map.of();
+    }
     ServiceDefinition d = t.entry.definition();
     String source = group.size() > 1 ? relation + "_src" : relation;
+    boolean rootRowForRow = group.size() == 1 && group.get(0).rootRowForRow();
     return new PlannedQuery.ScanPlan(t.entry, relation, source,
-        new ScanRequest(d.project(), d.name(), ordered, filters, limit), group.size(), notPushed);
+        new ScanRequest(d.project(), d.name(), ordered, filters, limit, parameters), group.size(), notPushed,
+        rootRowForRow);
   }
 }

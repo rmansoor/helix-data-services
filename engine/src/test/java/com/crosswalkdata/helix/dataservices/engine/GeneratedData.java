@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -219,8 +221,6 @@ final class GeneratedData {
     for (Col c : cols) {
       if (request.columns().contains(c.field().getName())) out.add(c);
     }
-    List<Col> filterCols = new ArrayList<>();
-    for (ScanRequest.PushedFilter f : request.filters()) filterCols.add(col(f.column()));
     Schema schema = new Schema(out.stream().map(Col::field).toList());
     long limit = request.limit() == null ? Long.MAX_VALUE : request.limit();
     lastRequest = request;
@@ -267,7 +267,7 @@ final class GeneratedData {
         while (n < batchRows && next < rows && emitted < limit) {
           long r = next++;
           gen++;
-          if (!matches(request.filters(), filterCols, r)) continue;
+          if (!matches(request.filters(), r)) continue;
           for (int i = 0; i < out.size(); i++) out.get(i).write(root.getVector(i), n, r);
           n++;
           emitted++;
@@ -318,11 +318,22 @@ final class GeneratedData {
     throw new IllegalArgumentException("no column " + n + " in " + name);
   }
 
-  static boolean matches(List<ScanRequest.PushedFilter> filters, List<Col> filterCols, long r) {
-    for (int i = 0; i < filters.size(); i++) {
-      if (!test(filters.get(i), filterCols.get(i).value(r))) return false;
-    }
+  boolean matches(List<ScanRequest.PushedFilter> filters, long r) {
+    for (ScanRequest.PushedFilter f : filters) if (!eval(f, r)) return false;
     return true;
+  }
+
+  boolean eval(ScanRequest.PushedFilter f, long r) {
+    switch (f.op()) {
+      case AND:
+        for (ScanRequest.PushedFilter t : f.terms()) if (!eval(t, r)) return false;
+        return true;
+      case OR:
+        for (ScanRequest.PushedFilter t : f.terms()) if (eval(t, r)) return true;
+        return false;
+      default:
+        return test(f, col(f.column()).value(r));
+    }
   }
 
   @SuppressWarnings({"unchecked", "rawtypes"})

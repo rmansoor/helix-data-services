@@ -18,7 +18,18 @@ public final class Publisher {
   public record Request(String project, String name, String description, String pipelinePath, String pipelineVersion,
                         String step, List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
                         List<ServiceDefinition.Parameter> parameters, List<ServiceDefinition.Lineage> lineage,
-                        ServiceDefinition.Cache cache, String user) {}
+                        ServiceDefinition.Cache cache, String user, List<ServiceDefinition.SourcePlan> sources,
+                        List<ServiceDefinition.ColumnParameter> columnParameters) {
+
+    /** A request without a push-down plan. */
+    public Request(String project, String name, String description, String pipelinePath, String pipelineVersion,
+                   String step, List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
+                   List<ServiceDefinition.Parameter> parameters, List<ServiceDefinition.Lineage> lineage,
+                   ServiceDefinition.Cache cache, String user) {
+      this(project, name, description, pipelinePath, pipelineVersion, step, fields, declared, parameters, lineage,
+          cache, user, null, null);
+    }
+  }
 
   public record Result(ServiceDefinition definition, String path, List<String> warnings) {}
 
@@ -97,9 +108,20 @@ public final class Publisher {
       if (!seen.contains(Names.key(l.column()))) throw new PublishException("HDS-LINEAGE", "lineage for unknown column " + l.column());
       if (!l.transparent()) warnings.add(l.column() + ": not pushed down: " + (l.barrier() == null ? "barrier step" : l.barrier()));
     }
+    for (ServiceDefinition.ColumnParameter cp : r.columnParameters() == null
+        ? List.<ServiceDefinition.ColumnParameter>of() : r.columnParameters()) {
+      if (!seen.contains(Names.key(cp.column()))) {
+        throw new PublishException("HDS-PARAMETERS", "parameter mapping for unknown column " + cp.column());
+      }
+      if (cp.pipelineParameter() == null || cp.pipelineParameter().isBlank()) {
+        throw new PublishException("HDS-PARAMETERS", "the mapping for column " + cp.column()
+            + " must name a pipeline parameter");
+      }
+    }
     ServiceDefinition def = new ServiceDefinition(ServiceDefinition.FORMAT, r.name(), project, r.description(),
         new ServiceDefinition.PipelineRef(r.pipelinePath(), r.pipelineVersion()), r.step(), columns, r.parameters(),
-        r.lineage(), r.cache() == null ? ServiceDefinition.Cache.DEFAULT : r.cache(), r.user(), clock.instant());
+        r.lineage(), r.cache() == null ? ServiceDefinition.Cache.DEFAULT : r.cache(), r.user(), clock.instant(),
+        r.sources(), r.columnParameters());
     store.write(path, DefinitionJson.write(def));
     catalog.onSaved(path);
     return new Result(def, path, List.copyOf(warnings));

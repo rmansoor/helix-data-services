@@ -13,6 +13,7 @@
   <!-- More modules (engine, Flight SQL endpoint, thin JDBC driver, plugin) arrive with their stories. -->
   <modules>
     <module>catalog</module>
+    <module>pushdown</module>
     <module>engine</module>
   </modules>
 
@@ -61,6 +62,11 @@
       <dependency>
         <groupId>com.crosswalkdata.helix</groupId>
         <artifactId>helix-data-services-catalog</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.crosswalkdata.helix</groupId>
+        <artifactId>helix-data-services-pushdown</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

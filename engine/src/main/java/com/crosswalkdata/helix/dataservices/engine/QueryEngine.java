@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.engine;
 
+import com.crosswalkdata.helix.dataservices.pushdown.ScanRequest;
+
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -76,6 +78,18 @@ public final class QueryEngine implements AutoCloseable {
    */
   public RunningQuery execute(PlannedQuery plan, List<Object> params, BufferAllocator allocator, Duration timeout)
       throws IOException, SQLException {
+    return execute(plan, params, allocator, timeout, 0);
+  }
+
+  /**
+   * As {@link #execute(PlannedQuery, List, BufferAllocator, Duration)}, returning at most {@code maxRows} rows (JDBC
+   * setMaxRows: exactly that many when there are more; 0 for no limit). When only projections and fully pushed filters
+   * lie between the one scan and the result, the limit also goes to the scan, so a 200-row preview no longer runs the
+   * whole pipeline.
+   */
+  public RunningQuery execute(PlannedQuery plan, List<Object> params, BufferAllocator allocator, Duration timeout,
+                              long maxRows) throws IOException, SQLException {
+    if (maxRows < 0) throw new EngineException("HDS-SQL-PARAMETERS", "max rows cannot be negative");
     if (params.size() != plan.parameterCount()) {
       throw new EngineException("HDS-SQL-PARAMETERS", "the query has " + plan.parameterCount()
           + " parameters but " + params.size() + " values were given");
@@ -90,14 +104,19 @@ public final class QueryEngine implements AutoCloseable {
     }
     List<Object> normalised = params.stream().map(QueryEngine::normalise).toList();
     ExecutorPool.Lease lease = pool.acquire();
-    RunningQuery rq = new RunningQuery(plan, params, lease, allocator, settings.resultBatchRows());
+    RunningQuery rq = new RunningQuery(plan, params, lease, allocator, settings.resultBatchRows(), maxRows);
     try {
       Duration t = timeout == null ? settings.defaultTimeout() : timeout;
       if (!t.isZero() && !t.isNegative()) {
         rq.timeoutTask = timer.schedule(rq::timeout, t.toMillis(), TimeUnit.MILLISECONDS);
       }
       for (PlannedQuery.ScanPlan sp : plan.scans()) {
-        rq.addScan(sp.relation(), sources.open(sp.service(), sp.request().withResolvedParams(normalised), allocator));
+        ScanRequest request = sp.request().withResolvedParams(normalised);
+        if (maxRows > 0 && plan.scans().size() == 1 && sp.rootRowForRow()
+            && (request.limit() == null || request.limit() > maxRows)) {
+          request = request.withLimit(maxRows);
+        }
+        rq.addScan(sp.relation(), request, sources.open(sp.service(), request, allocator));
       }
       rq.startSpillMonitor(timer);
       return rq;

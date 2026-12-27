@@ -50,6 +50,7 @@ Every third-party dependency must be Apache-2.0, MIT or BSD compatible (see the 
 | Module | Story | What it holds |
 |---|---|---|
 | `catalog` | CWDI-490 | Published service definitions (`.hds` files), the pipeline-to-SQL type mapping, publish and unpublish, the admin-managed project list, and the in-memory catalog that answers metadata calls without loading pipelines. |
+| `pushdown` | CWDI-493 | Scan requests, the publish-time lineage analysis (which columns pass unchanged from which source), and the worker-side rewrite: Table input SQL wrapped with bound filters and a dialect-aware limit, typed pipeline parameter values. No planner or executor inside, so Tray workers can use it. |
 | `engine` | CWDI-491 | The query engine: Calcite parses, validates and plans; push-down asks each service scan for only the columns, filters and limit it needs; a warm, locked-down DuckDB instance per admission slot runs the whole query over the Arrow scans with memory, thread and spill limits. Cancel, timeouts, plan cache, EXPLAIN. |
 
 ## Build

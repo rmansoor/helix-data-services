@@ -21,7 +21,9 @@ public record ServiceDefinition(
     List<Lineage> lineage,
     Cache cache,
     String publishedBy,
-    Instant publishedAt) {
+    Instant publishedAt,
+    List<SourcePlan> sources,
+    List<ColumnParameter> columnParameters) {
 
   public static final int FORMAT = 1;
 
@@ -29,7 +31,36 @@ public record ServiceDefinition(
     columns = columns == null ? List.of() : List.copyOf(columns);
     parameters = parameters == null ? List.of() : List.copyOf(parameters);
     lineage = lineage == null ? List.of() : List.copyOf(lineage);
+    sources = sources == null ? List.of() : List.copyOf(sources);
+    columnParameters = columnParameters == null ? List.of() : List.copyOf(columnParameters);
   }
+
+  /** A definition without a push-down plan: nothing is pushed into the pipeline's sources. */
+  public ServiceDefinition(int format, String name, String project, String description, PipelineRef pipeline,
+                           String step, List<Column> columns, List<Parameter> parameters, List<Lineage> lineage,
+                           Cache cache, String publishedBy, Instant publishedAt) {
+    this(format, name, project, description, pipeline, step, columns, parameters, lineage, cache, publishedBy,
+        publishedAt, null, null);
+  }
+
+  /**
+   * A source step the service's rows come from, as the publish-time analysis found it (CWDI-493).
+   *
+   * @param step           the source step's name
+   * @param kind           TABLE_INPUT or CONNECTOR_INPUT; other sources get nothing pushed
+   * @param rowForRow      every step between this source and the service step passes rows one for one (no filter,
+   *                       no aggregate, no join): only then may a row limit be pushed
+   * @param requiredFields source fields that steps on the way read themselves (always fetched)
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record SourcePlan(String step, String kind, boolean rowForRow, List<String> requiredFields) {
+    public SourcePlan {
+      requiredFields = requiredFields == null ? List.of() : List.copyOf(requiredFields);
+    }
+  }
+
+  /** An equality or IN filter on {@code column} also sets {@code pipelineParameter} for the run (design 5.4). */
+  public record ColumnParameter(String column, String pipelineParameter) {}
 
   /** The pipeline file and the repository version that queries run. */
   public record PipelineRef(String path, String version) {}
