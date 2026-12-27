@@ -31,7 +31,7 @@ import org.apache.arrow.memory.RootAllocator;
  *
  * <pre>
  * java -jar helix-data-services-sandbox.jar --cert server.crt --key server.key --credentials sandbox.properties
- *      [--host 127.0.0.1] [--port 32010] [--orders 1000000] [--work folder]
+ *      [--host 127.0.0.1] [--port 32010] [--orders 1000000] [--work folder] [--log-sql true]
  * </pre>
  *
  * The credentials file is a properties file: {@code user.<name>=<password>} and {@code token.<name>=<API token>}.
@@ -149,7 +149,7 @@ public final class SandboxServer implements AutoCloseable {
       a.put(k.substring(2), args[++i]);
     }
     for (String k : a.keySet()) {
-      if (!java.util.Set.of("cert", "key", "credentials", "host", "port", "orders", "work").contains(k)) {
+      if (!java.util.Set.of("cert", "key", "credentials", "host", "port", "orders", "work", "log-sql").contains(k)) {
         usage("unknown option --" + k);
       }
     }
@@ -162,6 +162,7 @@ public final class SandboxServer implements AutoCloseable {
     Path work = Path.of(a.getOrDefault("work", "sandbox-work")).toAbsolutePath();
     Files.createDirectories(work);
     Credentials credentials = Credentials.read(Path.of(a.get("credentials")));
+    if (Boolean.parseBoolean(a.getOrDefault("log-sql", "false"))) logSql();
     long started = System.nanoTime();
     SandboxServer s = new SandboxServer(work, orders, host, port, Path.of(a.get("cert")), Path.of(a.get("key")),
         credentials);
@@ -242,12 +243,41 @@ public final class SandboxServer implements AutoCloseable {
     }
   }
 
+  private static java.util.logging.Logger sqlLog;
+
+  /** Prints every SQL statement the clients send (no values of parameters, no sign-ins) to standard output. */
+  static void logSql() {
+    java.util.logging.Logger log = java.util.logging.Logger.getLogger(
+        com.crosswalkdata.helix.dataservices.engine.QueryEngine.SQL_LOGGER);
+    sqlLog = log; // JUL keeps loggers weakly; the level must not be lost
+    log.setLevel(java.util.logging.Level.FINE);
+    log.setUseParentHandlers(false);
+    log.addHandler(new java.util.logging.Handler() {
+      @Override
+      public void publish(java.util.logging.LogRecord r) {
+        System.out.println(java.time.LocalTime.now().withNano(0) + " "
+            + java.text.MessageFormat.format(r.getMessage(), r.getParameters()).replaceAll("\\s+", " "));
+        System.out.flush();
+      }
+
+      @Override
+      public void flush() {
+        System.out.flush();
+      }
+
+      @Override
+      public void close() {
+        // nothing to close
+      }
+    });
+  }
+
   private static void usage(String why) {
     System.err.println(why);
     System.err.println("usage: java -jar helix-data-services-sandbox.jar init <folder>");
     System.err.println("       java -jar helix-data-services-sandbox.jar --cert server.crt --key server.key "
         + "--credentials sandbox.properties [--host 127.0.0.1] [--port " + DEFAULT_PORT + "] [--orders 1000000] "
-        + "[--work folder]");
+        + "[--work folder] [--log-sql true]");
     System.exit(2);
   }
 }

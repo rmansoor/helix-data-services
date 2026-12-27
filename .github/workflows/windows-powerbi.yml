@@ -1,0 +1,48 @@
+name: windows-powerbi
+
+# CWDI-504: runs windows/setup-powerbi-test.ps1 on a Windows runner, as the tester does on the Windows test machine:
+# the sandbox built from this commit, its certificate trusted, Helix.mez built, and the connector checked with
+# Microsoft's PQTest (Power Query SDK tools, pinned SHA-512), which uses the same ADBC Flight SQL driver as Power BI
+# Desktop. Power BI Desktop is not on the runner; its steps stay manual (windows/checklist-CWDI-504.md).
+# No secret is used: the sandbox makes its own certificate and sign-ins on the runner.
+
+on:
+  pull_request:
+    paths:
+      - 'powerbi/**'
+      - 'windows/**'
+      - 'sandbox/**'
+      - 'flight/**'
+      - 'engine/**'
+      - '.github/workflows/windows-powerbi.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-powerbi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  powerbi:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up, build the connector and run the PQTest checks
+        shell: powershell
+        run: |
+          $ref = "${{ github.event.pull_request.head.sha || github.sha }}"
+          .\windows\setup-powerbi-test.ps1 -Ref $ref -Probes
+          $report = Get-Content C:\HelixSandbox\logs\powerbi-check.txt -Raw
+          Add-Content $env:GITHUB_STEP_SUMMARY ("``````" + "`n" + $report + "`n" + "``````")
+          if ($report -match "(?m)^FAIL") { Write-Host "::error::some connector checks failed; see the summary"; exit 1 }
+          exit 0   # PQTest's own exit codes (for example delete-credential's) are not the result; the report is
+      - name: Sandbox log
+        if: ${{ always() }}
+        shell: powershell
+        run: |
+          Get-Content C:\HelixSandbox\logs\sandbox.out.log -ErrorAction SilentlyContinue
+          Get-Content C:\HelixSandbox\logs\sandbox.err.log -Tail 80 -ErrorAction SilentlyContinue
+          if (Test-Path C:\HelixSandbox\stop-sandbox.ps1) { C:\HelixSandbox\stop-sandbox.ps1 }

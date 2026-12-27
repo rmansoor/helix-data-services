@@ -1,0 +1,27 @@
+// FlightSqlAdbcConfig.pqm: the Apache Arrow ADBC Flight SQL driver that ships with Power BI Desktop and the
+// on-premises data gateway (libadbc_driver_flightsql.dll). The record's shape follows the Microsoft
+// DuckDbFlightSQL sample (MIT, see NOTICE).
+let
+    TypeInfo = Extension.LoadExpression("TypeInfo.pqm"),
+    Extension.LoadExpression = (name as text) =>
+        Expression.Evaluate(Text.FromBinary(Extension.Contents(name)), #shared)
+in
+    [
+        Name = "HelixFlightSql",
+        Folder = "FlightSQL",
+        File = "libadbc_driver_flightsql.dll",
+        DriverType = "Unmanaged",
+        EntryPoint = "FlightSqlDriverInit",
+        IdentifierQuoteChar = """",
+        CatalogNameSeparator = ".",
+        // Helix lists every service as a view
+        TableTypes = "VIEW",
+        SupportsCatalog = true,
+        SupportsSchema = true,
+        SupportedConnectionOptions = [
+            adbc.connection.catalog = false,
+            adbc.connection.db_schema = false
+        ],
+        TypeInfo = Table.SelectColumns(TypeInfo,
+            {"Name", "SqlType", "Unsigned", "ColumnSize", "NumberPrecisionRadix", "LiteralPrefix", "LiteralSuffix"})
+    ]

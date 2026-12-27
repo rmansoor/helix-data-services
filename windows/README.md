@@ -32,6 +32,9 @@ Invoke-WebRequest https://raw.githubusercontent.com/rmansoor/helix-data-services
 .\setup-odbc-test.ps1 -Ref <commit>
 ```
 
+`<commit>` is the full commit id to test, normally the `main` commit the reviewer names (for CWDI-505:
+`cf276dad4b1d81600c58e6e706f0aa603ec0df61`). Without `-Ref` the script builds `main`.
+
 It downloads and checks (pinned SHA-256/SHA-512) Temurin JDK 21, Maven and the Apache Arrow Flight SQL ODBC driver
 27.0.0; builds the sandbox from the source at `<commit>`; starts it; installs the driver; makes the system DSN
 **Helix Sandbox**; and runs the ODBC checks (`OdbcCheck.cs`). The report is `C:\HelixSandbox\logs\odbc-check.txt`,
@@ -45,3 +48,20 @@ plan).
 | `Remove-Item -Recurse C:\HelixSandbox` | Remove everything (stop the sandbox first; uninstall the driver in Apps) |
 
 The sign-ins are in `C:\HelixSandbox\conf\sandbox.properties`, readable only by you, SYSTEM and Administrators.
+
+## CWDI-504: Power BI
+
+In **Windows PowerShell, as Administrator**:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+Invoke-WebRequest https://raw.githubusercontent.com/rmansoor/helix-data-services/<commit>/windows/setup-powerbi-test.ps1 -OutFile setup-powerbi-test.ps1
+.\setup-powerbi-test.ps1 -Ref <commit>
+```
+
+It runs `setup-odbc-test.ps1 -SkipOdbc -SkipChecks` (the sandbox), trusts the sandbox certificate in
+`Cert:\LocalMachine\Root`, builds `Helix.mez` into `Documents\Power BI Desktop\Custom Connectors`, and checks the
+connector with PQTest from `Microsoft.PowerQuery.SdkTools` 2.160.2 (nuget.org, pinned SHA-512). The report is
+`C:\HelixSandbox\logs\powerbi-check.txt`. `-Probes` adds folding probes; `-RemoveCertificate` undoes the trust and
+stops the sandbox. The sandbox prints every SQL statement it receives to `C:\HelixSandbox\logs\sandbox.out.log`.
+Power BI Desktop is installed by hand; then follow `checklist-CWDI-504.md`.

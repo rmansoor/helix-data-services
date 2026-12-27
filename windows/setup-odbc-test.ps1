@@ -28,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Ref = "feature/CWDI-505-odbc",
+  [string]$Ref = "main",
   [string]$Root = "C:\HelixSandbox",
   [int]$Port = 32010,
   [long]$Orders = 1000000,
@@ -152,7 +152,7 @@ if (Test-Path `$pidFile) { Write-Host "already running (pid `$(Get-Content `$pid
   -RedirectStandardOutput "$Root\logs\sandbox.out.log" -RedirectStandardError "$Root\logs\sandbox.err.log" ``
   -ArgumentList @("-Xmx2g", "--add-opens=java.base/java.nio=ALL-UNNAMED", "-jar", "$server\$jarName",
     "--cert", "$Root\conf\server.crt", "--key", "$Root\conf\server.key", "--credentials", "$Root\conf\sandbox.properties",
-    "--host", "127.0.0.1", "--port", "$Port", "--orders", "$Orders", "--work", "$Root\work")
+    "--host", "127.0.0.1", "--port", "$Port", "--orders", "$Orders", "--work", "$Root\work", "--log-sql", "true")
 Set-Content `$pidFile `$p.Id
 Write-Host "sandbox started (pid `$(`$p.Id)); log: $Root\logs\sandbox.out.log"
 "@ | Set-Content "$Root\start-sandbox.ps1"
@@ -226,7 +226,9 @@ if (-not $SkipChecks) {
   }
 }
 
-Step "Done"
-Write-Host "Report: $Root\logs\odbc-check.txt (passwords and tokens masked). Send it back as it is."
-Write-Host "Sign-ins for the Excel checklist are in $Root\conf\sandbox.properties (user.analyst, user.viewer)."
+Step "Sandbox ready"
+if (-not $SkipChecks) {
+  Write-Host "Report: $Root\logs\odbc-check.txt (passwords and tokens masked). Send it back as it is."
+  Write-Host "Sign-ins for the Excel checklist are in $Root\conf\sandbox.properties (user.analyst, user.viewer)."
+}
 Write-Host "The sandbox keeps running; stop it with $Root\stop-sandbox.ps1."

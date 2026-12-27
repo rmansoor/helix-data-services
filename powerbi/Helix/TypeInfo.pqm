@@ -1,0 +1,27 @@
+// TypeInfo.pqm: the SQL types Helix Data Services returns, and their Power Query types (CWDI-504).
+// The table's shape follows the Microsoft DuckDbFlightSQL sample (MIT, see NOTICE).
+let
+    NumberLiteral = (value as number) => Number.ToText(value, null, "en-US"),
+    TimeLiteral = (value as time) => Time.ToText(value, [Format = "HH:mm:ss.FFFFFF", Culture = "en-US"]),
+    DateLiteral = (value as date) => Date.ToText(value, [Format = "yyyy-MM-dd", Culture = "en-US"]),
+    DateTimeLiteral = (value as datetime) => DateTime.ToText(value, [Format = "yyyy-MM-dd HH:mm:ss.FFFFFF", Culture = "en-US"]),
+    StringLiteral = (value as text) => "'" & Text.Replace(value, "'", "''") & "'",
+    Row = (name, sqlType, mtype, size, literal, searchable, radix, prefix, suffix) => [
+        Name = name, SqlType = sqlType, Type = mtype, Unsigned = false, ColumnSize = size, GetLiteral = literal,
+        Searchable = searchable, NumberPrecisionRadix = radix, LiteralPrefix = prefix, LiteralSuffix = suffix
+    ]
+in
+    Table.FromRecords({
+        Row("BOOLEAN", -7, Logical.Type, 1, NumberLiteral, 2, null, null, null),
+        Row("SMALLINT", 5, Int16.Type, 5, NumberLiteral, 2, 10, null, null),
+        Row("INTEGER", 4, Int32.Type, 10, NumberLiteral, 2, 10, null, null),
+        Row("BIGINT", -5, Int64.Type, 19, NumberLiteral, 2, 10, null, null),
+        Row("DOUBLE", 8, Double.Type, 53, NumberLiteral, 2, 2, null, null),
+        Row("DECIMAL", 3, Decimal.Type, 38, NumberLiteral, 2, 10, null, null),
+        Row("DATE", 91, Date.Type, 10, DateLiteral, 3, null, "'", "'"),
+        Row("TIME", 92, Time.Type, 15, TimeLiteral, 3, null, "'", "'"),
+        Row("TIMESTAMP", 93, DateTime.Type, 29, DateTimeLiteral, 3, null, "'", "'"),
+        Row("TIMESTAMP WITH TIME ZONE", 93, DateTimeZone.Type, 35, DateTimeLiteral, 3, null, "'", "'"),
+        Row("VARCHAR", 12, Text.Type, 65535, StringLiteral, 3, null, "'", "'"),
+        Row("VARBINARY", -3, Binary.Type, 2147483647, null, 0, null, null, null)
+    })

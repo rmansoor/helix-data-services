@@ -210,6 +210,7 @@ public final class QueryPlanner {
     CalciteSchema root = CalciteSchema.createRootSchema(false, false);
     SchemaPlus helix = root.plus().add(CATALOG, new AbstractSchema());
     for (String project : catalog.projects().names()) helix.add(project, new ProjectSchema(project, ctx));
+    helix.add(InformationSchema.NAME, new InformationSchema(catalog, ctx, CATALOG));
     String defaultProject = catalog.projects().find(ctx.defaultProject());
     if (defaultProject == null) {
       throw new EngineException("HDS-SQL-VALIDATE", "unknown default project " + ctx.defaultProject());
@@ -298,11 +299,12 @@ public final class QueryPlanner {
     }
 
     // the whole query for the executor; service scans become the registered relations
-    SqlNode out = new HelixRelToSql(relationNames).visitRoot(rel).asStatement();
+    HelixRelToSql toSql = new HelixRelToSql(relationNames);
+    SqlNode out = toSql.visitRoot(rel).asStatement();
     SqlString rendered = out.toSqlString(DIALECT);
     List<Integer> paramOrder = rendered.getDynamicParameters() == null ? List.of() : rendered.getDynamicParameters();
     RelDataType resultType = relRoot.validatedRowType;
-    String duckSql = readOnce(scans) + castToDeclaredTypes(rendered.getSql(), resultType);
+    String duckSql = with(scans, toSql.metadata.values()) + castToDeclaredTypes(rendered.getSql(), resultType);
     String logical = RelOptUtil.toString(rel, SqlExplainLevel.EXPPLAN_ATTRIBUTES);
     plansBuilt.incrementAndGet();
     return new PlannedQuery(sql, duckSql, paramOrder, paramType, resultType, scans, logical, explain, version,
@@ -314,19 +316,21 @@ public final class QueryPlanner {
    * a MATERIALIZED CTE named {@code relation} reads it inside the same statement, so cancel and the memory limit
    * cover it (CWDI-489 design change 3; the spike's temp-table copy could not be cancelled).
    */
-  static String readOnce(List<PlannedQuery.ScanPlan> scans) {
-    StringBuilder with = new StringBuilder();
+  static String with(List<PlannedQuery.ScanPlan> scans, java.util.Collection<InformationSchema.MetadataTable> meta) {
+    List<String> ctes = new ArrayList<>();
     for (PlannedQuery.ScanPlan s : scans) {
       if (!s.readOnce()) continue;
-      with.append(with.isEmpty() ? "WITH " : ", ").append(s.relation()).append(" AS MATERIALIZED (SELECT * FROM ")
-          .append(s.sourceRelation()).append(")");
+      ctes.add(s.relation() + " AS MATERIALIZED (SELECT * FROM " + s.sourceRelation() + ")");
     }
-    return with.isEmpty() ? "" : with + "\n";
+    ctes.addAll(InformationSchema.ctes(meta));
+    return ctes.isEmpty() ? "" : "WITH " + String.join(", ", ctes) + "\n";
   }
 
   /** Renders service scans as the relations registered for this query. Public: Calcite dispatches reflectively. */
   public static final class HelixRelToSql extends RelToSqlConverter {
     private final Map<String, String> relationNames;
+    /** The information_schema views the query reads, rendered as constant relations. */
+    final Map<String, InformationSchema.MetadataTable> metadata = new LinkedHashMap<>();
 
     public HelixRelToSql(Map<String, String> relationNames) {
       super(DIALECT);
@@ -335,6 +339,11 @@ public final class QueryPlanner {
 
     @Override
     public Result visit(TableScan e) {
+      InformationSchema.MetadataTable m = e.getTable().unwrap(InformationSchema.MetadataTable.class);
+      if (m != null) {
+        metadata.put(m.relation(), m);
+        return result(new SqlIdentifier(m.relation(), SqlParserPos.ZERO), ImmutableList.of(Clause.FROM), e, null);
+      }
       ServiceTable t = e.getTable().unwrap(ServiceTable.class);
       String relation = relationNames.get(t.key());
       return result(new SqlIdentifier(relation, SqlParserPos.ZERO), ImmutableList.of(Clause.FROM), e, null);
@@ -404,6 +413,7 @@ public final class QueryPlanner {
   private void collectScans(RelNode node, List<RelNode> ancestors, List<Occurrence> out, RexBuilder rb,
                             boolean topLevel) {
     if (node instanceof TableScan scan) {
+      if (scan.getTable().unwrap(InformationSchema.MetadataTable.class) != null) return; // constant rows, no scan
       out.add(analyse(scan, ancestors, rb, topLevel));
       return;
     }
