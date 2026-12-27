@@ -100,7 +100,7 @@ class SqlTest {
     Outcome o = run(sql);
     assertEquals(2, o.plan().scans().size());
     String x = o.plan().explain();
-    assertTrue(x.contains("country IN [PK, US]"), x);
+    assertTrue(x.contains("country IN ['PK', 'US']"), x);
     assertTrue(x.contains("order_date >= "), x);
     same("SELECT c.country, COUNT(o.order_id) AS n FROM customers c LEFT JOIN orders o "
         + "ON o.customer_id = c.customer_id AND o.quantity > 19 GROUP BY c.country ORDER BY 1");
@@ -326,7 +326,7 @@ class SqlTest {
         + "AND quantity * 2 > 10 GROUP BY region");
     String text = String.join("\n", o.rows().stream().map(r -> r.get(0)).toList());
     assertTrue(text.contains("-- logical plan"), text);
-    assertTrue(text.contains("pushed filters: [status = NEW]"), text);
+    assertTrue(text.contains("pushed filters: [status = 'NEW']"), text);
     assertTrue(text.contains("not pushed:"), text);
     assertTrue(text.contains("-- executor SQL"), text);
     assertTrue(o.rq().scans().isEmpty() || o.rq().scans().values().iterator().next().stats().rowsRead.get() == 0,
@@ -344,7 +344,7 @@ class SqlTest {
     PlannedQuery p = engine.prepare("SELECT COUNT(*) AS n FROM sales.orders_rollup WHERE amount > 100 "
         + "AND region = 'North'", QueryContext.ALL);
     ScanRequest r = p.scans().get(0).request();
-    assertEquals("[region = North]", r.filters().toString());
+    assertEquals("[region = 'North']", r.filters().toString());
     assertTrue(p.explain().contains("amount > 100") && p.explain().contains("computed by the pipeline"), p.explain());
     sameAs(p.sql(), "SELECT COUNT(*) AS n FROM orders WHERE amount > 100 AND region = 'North'");
   }

@@ -55,21 +55,36 @@ public record PlannedQuery(String sql, String duckSql, List<Integer> duckParamOr
 
   /** The plan, what each scan is asked for and what is not pushed, and the executor SQL. */
   public String explain() {
+    return explain(true);
+  }
+
+  /**
+   * {@link #explain()} with every value of the query shown as {@code ?}: literals in the plan and the executor SQL,
+   * pushed filter values and pipeline parameter values. The query history keeps only this (CWDI-499).
+   */
+  public String explainWithoutValues() {
+    return explain(false);
+  }
+
+  private String explain(boolean values) {
+    java.util.function.UnaryOperator<String> text = values ? t -> t : HistoryRedaction::sql;
     StringBuilder b = new StringBuilder();
-    b.append("-- logical plan\n").append(logicalPlan);
+    b.append("-- logical plan\n").append(text.apply(logicalPlan));
     for (ScanPlan s : scans) {
       b.append("-- scan ").append(s.service().definition().qualifiedName()).append(" as ").append(s.relation())
           .append(s.readOnce() ? " (read once, used " + s.references() + " times)" : "")
           .append("\n   columns: ").append(s.request().columns())
-          .append("\n   pushed filters: ").append(s.request().filters().isEmpty() ? "-" : s.request().filters())
+          .append("\n   pushed filters: ").append(s.request().filters().isEmpty() ? "-" : values ? s.request().filters()
+              : s.request().filters().stream().map(ScanRequest.PushedFilter::withoutValues).toList())
           .append("\n   pushed limit: ").append(s.request().limit() == null ? "-" : s.request().limit())
           .append(s.rootRowForRow() ? " (a client's max rows is also pushed)" : "")
           .append("\n   pipeline parameters: ").append(s.request().parameters().isEmpty() ? "-"
-              : s.request().parameters())
-          .append("\n   not pushed: ").append(s.notPushed().isEmpty() ? "-" : String.join("; ", s.notPushed()))
+              : values ? s.request().parameters() : s.request().parameters().keySet().stream().map(k -> k + "=?").toList())
+          .append("\n   not pushed: ").append(s.notPushed().isEmpty() ? "-"
+              : String.join("; ", s.notPushed().stream().map(text).toList()))
           .append('\n');
     }
-    b.append("-- executor SQL\n").append(duckSql).append('\n');
+    b.append("-- executor SQL\n").append(text.apply(duckSql)).append('\n');
     return b.toString();
   }
 }
