@@ -322,7 +322,21 @@ public static class HelixOdbcCheck
                     }
                 }));
                 Thread.Sleep(1500);
-                cmd.Cancel();
+                try
+                {
+                    cmd.Cancel();
+                }
+                catch (Exception e)
+                {
+                    // Driver 27.0.0: SQLCancel returns an error ("SQLCancel is not implemented", sometimes with no text).
+                    run.Wait(20000);
+                    string m = Flatten(e);
+                    if (m.Contains("not implemented") || m.Trim().EndsWith("OdbcException:"))
+                        throw new Exception("SQLCancel is not implemented by the driver (" + m + "); the query then: "
+                            + (run.IsCompleted ? run.Result : "still running") + " after " + w.ElapsedMilliseconds
+                            + " ms");
+                    throw;
+                }
                 Expect(run.Wait(8000), "the query to stop within 8 s of cancel");
                 long ms = w.ElapsedMilliseconds;
                 Expect(run.Result.StartsWith("stopped") && ms < 6000, "a stop within 6 s, got " + run.Result
