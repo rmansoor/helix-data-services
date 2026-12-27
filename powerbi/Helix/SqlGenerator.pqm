@@ -63,8 +63,40 @@ let
         Text.TrimEnd = NotFolded,
         Character.FromNumber = NotFolded,
         Character.ToNumber = NotFolded,
-        Number.Round = NotFolded       // M rounds half to even; SQL's ROUND rounds half away from zero
+        Number.Round = NotFolded,      // M rounds half to even; SQL's ROUND rounds half away from zero
+        // aggregates in Table.Group (and Table.RowCount): the SQL-92 base has none of its own
+        List.Sum = (visitor, rowType, groupKeys, ast) => Aggregate("SUM", visitor, groupKeys, ast, true),
+        List.Average = (visitor, rowType, groupKeys, ast) => Aggregate("AVG", visitor, groupKeys, ast, true),
+        List.Max = (visitor, rowType, groupKeys, ast) => Aggregate("MAX", visitor, groupKeys, ast, false),
+        List.Min = (visitor, rowType, groupKeys, ast) => Aggregate("MIN", visitor, groupKeys, ast, false),
+        List.Count = (visitor, rowType, groupKeys, ast) => CountRows(groupKeys, ast),
+        Table.RowCount = (visitor, rowType, groupKeys, ast) => CountRows(groupKeys, ast)
     ],
+    Helpers = Common[Helpers],
+    BigIntType = Type.ReplaceFacets(Int64.Type, [NativeTypeName = "BIGINT"]),
+    DoubleType = Type.ReplaceFacets(Double.Type, [NativeTypeName = "DOUBLE"]),
+    ArgumentCount = (ast) => if ast[Arguments] = null then 0 else List.Count(ast[Arguments]),
+    // SUM and AVG keep DECIMAL columns exact (money); other numbers add up as DOUBLE, as List.Sum does.
+    // MAX and MIN keep the column's type. A precision argument other than the default is not folded.
+    Aggregate = (name as text, visitor, groupKeys, ast, numeric as logical) =>
+        if groupKeys = null or ArgumentCount(ast) <> 1 then
+            ...
+        else
+            let
+                arg = visitor(ast[Arguments]{0}),
+                isDecimal = Type.Is(arg[Type], Decimal.Type),
+                input = if numeric and not isDecimal then Helpers[CastSqlExpression](arg, DoubleType) else arg,
+                resultType = if numeric and not isDecimal then DoubleType else arg[Type]
+            in
+                if numeric and not Type.Is(arg[Type], type number) then
+                    ...
+                else
+                    Helpers[InvocationWithType]({Helpers[Argument](input, resultType)}, name, resultType),
+    CountRows = (groupKeys, ast) =>
+        if groupKeys = null or ArgumentCount(ast) <> 1 then
+            ...
+        else
+            Helpers[InvocationWithType]({Helpers[Argument](Common[Constants][one], null)}, "COUNT", BigIntType),
 
     Base = Common[MergeOverrides]("Sql92", [
         FunctionOverrides = FunctionOverrides,
