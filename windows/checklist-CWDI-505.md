@@ -83,7 +83,8 @@ message that differs.
 
 1. **Data > Get Data > From Other Sources > From Microsoft Query**. Choose **Helix Sandbox**.
    Write down what appears: a sign-in window, the driver's settings window, or an error.
-2. If you get to the query wizard: choose **customers**, all columns, **Finish**, **Return data to Excel**.
+2. If you get to the query wizard and it lists no tables, choose **Options** and tick **Views**: Helix services
+   are views. Then choose **customers**, all columns, **Finish**, **Return data to Excel**.
    **You should see:** 10,000 rows.
 
 ## H. Finish
