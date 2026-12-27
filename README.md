@@ -44,3 +44,17 @@ Releases need the owner's yes, as for the other Helix plugins.
 Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Every third-party dependency must be Apache-2.0, MIT or BSD compatible (see the licence table on the spike result page).
+
+## Modules
+
+| Module | Story | What it holds |
+|---|---|---|
+| `catalog` | CWDI-490 | Published service definitions (`.hds` files), the pipeline-to-SQL type mapping, publish and unpublish, the admin-managed project list, and the in-memory catalog that answers metadata calls without loading pipelines. |
+
+## Build
+
+```
+mvn -B verify
+```
+
+Java 21. Tests that use Arrow need `--add-opens=java.base/java.nio=ALL-UNNAMED`; the parent pom sets it for Surefire.
