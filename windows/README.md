@@ -32,6 +32,9 @@ Invoke-WebRequest https://raw.githubusercontent.com/rmansoor/helix-data-services
 .\setup-odbc-test.ps1 -Ref <commit>
 ```
 
+`<commit>` is the full commit id to test, normally the `main` commit the reviewer names (for CWDI-505:
+`cf276dad4b1d81600c58e6e706f0aa603ec0df61`). Without `-Ref` the script builds `main`.
+
 It downloads and checks (pinned SHA-256/SHA-512) Temurin JDK 21, Maven and the Apache Arrow Flight SQL ODBC driver
 27.0.0; builds the sandbox from the source at `<commit>`; starts it; installs the driver; makes the system DSN
 **Helix Sandbox**; and runs the ODBC checks (`OdbcCheck.cs`). The report is `C:\HelixSandbox\logs\odbc-check.txt`,

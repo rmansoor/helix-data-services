@@ -283,6 +283,43 @@ class SqlTest {
     engine.prepare("SELECT * FROM orders", onlyOrders);
   }
 
+  /** information_schema (CWDI-504): the standard views over the services the caller may see, with no scan. */
+  @Test
+  void informationSchemaListsWhatTheCallerMaySee() throws Exception {
+    Outcome t = run("SELECT table_catalog, table_schema, table_name, table_type FROM information_schema.tables "
+        + "ORDER BY table_name");
+    assertEquals(List.of(List.of("helix", "main", "customers", "VIEW"), List.of("helix", "main", "orders", "VIEW")),
+        t.rows());
+    assertTrue(t.plan().scans().isEmpty(), "metadata must not run a pipeline");
+    assertEquals(List.of(List.of("helix", "main")),
+        run("SELECT catalog_name, schema_name FROM INFORMATION_SCHEMA.SCHEMATA").rows());
+
+    Outcome c = run("SELECT column_name, ordinal_position, is_nullable, data_type, character_maximum_length, "
+        + "numeric_precision, numeric_scale, datetime_precision FROM helix.information_schema.columns "
+        + "WHERE table_schema = 'main' AND table_name = 'orders' ORDER BY ordinal_position");
+    assertEquals(10, c.rows().size(), c.rows().toString());
+    assertEquals(List.of("order_id", "1", "NO", "BIGINT", "NULL", "19", "0", "NULL"), c.rows().get(0));
+    assertEquals(List.of("region", "3", "YES", "VARCHAR", "20", "NULL", "NULL", "NULL"), c.rows().get(2));
+    assertEquals(List.of("amount", "8", "YES", "DECIMAL", "NULL", "12", "2", "NULL"), c.rows().get(7));
+    assertEquals(List.of("order_date", "9", "YES", "DATE", "NULL", "NULL", "NULL", "0"), c.rows().get(8));
+
+    // joins with services and other views work; quotes in values are safe
+    Outcome j = run("SELECT t.table_name, COUNT(*) AS n FROM information_schema.tables t "
+        + "JOIN information_schema.columns k ON k.table_name = t.table_name GROUP BY t.table_name ORDER BY 1");
+    assertEquals(List.of(List.of("customers", "4"), List.of("orders", "10")), j.rows());
+
+    QueryContext onlyOrders = new QueryContext("main", e -> e.definition().name().equals("orders"), "orders-only");
+    PlannedQuery plan = engine.prepare("SELECT table_name FROM information_schema.tables", onlyOrders);
+    try (RunningQuery rq = engine.execute(plan, List.of(), allocator, null)) {
+      assertEquals(List.of(List.of("orders")), Fixture.read(rq.result()));
+    }
+    QueryContext none = new QueryContext("main", e -> false, "nothing");
+    plan = engine.prepare("SELECT table_name FROM information_schema.tables", none);
+    try (RunningQuery rq = engine.execute(plan, List.of(), allocator, null)) {
+      assertEquals(List.of(), Fixture.read(rq.result()));
+    }
+  }
+
   @Test
   void explainShowsPlanAndPushDown() throws Exception {
     Outcome o = run("EXPLAIN PLAN FOR SELECT region, COUNT(*) AS n FROM orders WHERE status = 'NEW' "

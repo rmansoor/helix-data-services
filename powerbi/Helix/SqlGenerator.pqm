@@ -1,0 +1,106 @@
+// SqlGenerator.pqm: how Power Query writes SQL for Helix Data Services (query folding, DirectQuery).
+// Helix plans SQL with Apache Calcite: standard SQL, double-quoted identifiers, LIMIT/OFFSET, typed literals.
+// Built on SqlGeneratorCommon.pqm and shaped after the Microsoft DuckDbFlightSQL sample (MIT, see NOTICE).
+// Functions that are not listed here and not in the SQL-92 base are not folded: Power Query then applies them itself
+// (import), or refuses them in DirectQuery.
+let
+    Extension.LoadExpression = (name as text) =>
+        Expression.Evaluate(Text.FromBinary(Extension.Contents(name)), #shared),
+    Common = Extension.LoadExpression("SqlGeneratorCommon.pqm"),
+    TypeInfo = Extension.LoadExpression("TypeInfo.pqm"),
+
+    SqlGetTypeInfo = Table.RenameColumns(
+        Table.SelectColumns(
+            Table.AddColumn(TypeInfo, "UnsignedAttribute", each 0),
+            {"Name", "Type", "ColumnSize", "GetLiteral", "Searchable", "UnsignedAttribute", "NumberPrecisionRadix"}),
+        {{"Name", "SqlTypeName"}, {"NumberPrecisionRadix", "NumericPrecisionRadix"}}),
+
+    Numbers = {"SMALLINT", "INTEGER", "BIGINT", "DOUBLE", "DECIMAL"},
+    SupportedConversions = #table({"FromSqlTypeName", "ToSqlTypeNames"}, {
+        {"BOOLEAN", {"BOOLEAN", "VARCHAR"}},
+        {"SMALLINT", Numbers & {"VARCHAR"}},
+        {"INTEGER", Numbers & {"VARCHAR"}},
+        {"BIGINT", Numbers & {"VARCHAR"}},
+        {"DOUBLE", Numbers & {"VARCHAR"}},
+        {"DECIMAL", Numbers & {"VARCHAR"}},
+        {"DATE", {"DATE", "TIMESTAMP", "VARCHAR"}},
+        {"TIME", {"TIME", "VARCHAR"}},
+        {"TIMESTAMP", {"TIMESTAMP", "DATE", "TIME", "VARCHAR"}},
+        {"TIMESTAMP WITH TIME ZONE", {"TIMESTAMP WITH TIME ZONE", "TIMESTAMP", "VARCHAR"}},
+        {"VARCHAR", {"VARCHAR"} & Numbers & {"DATE", "TIME", "TIMESTAMP", "BOOLEAN"}},
+        {"VARBINARY", {"VARBINARY"}}
+    }),
+    SqlTypesCategories = [
+        SoftBase2Types = {"DOUBLE", "DECIMAL", "BIGINT", "INTEGER", "SMALLINT"},
+        SoftBase10Types = {"DECIMAL", "DOUBLE", "BIGINT", "INTEGER", "SMALLINT"},
+        VarBinaryTypes = {"VARBINARY"},
+        WideCharTypes = {"VARCHAR"},
+        VarCharTypes = {"VARCHAR"},
+        WideVarCharTypes = {"VARCHAR"}
+    ],
+    DefaultTypes = #table({"Type", "SqlTypeName"}, {
+        {Logical.Type, "BOOLEAN"}, {Int8.Type, "SMALLINT"}, {Int16.Type, "SMALLINT"}, {Int32.Type, "INTEGER"},
+        {Int64.Type, "BIGINT"}, {Single.Type, "DOUBLE"}, {Double.Type, "DOUBLE"}, {Decimal.Type, "DECIMAL"},
+        {Date.Type, "DATE"}, {Time.Type, "TIME"}, {DateTime.Type, "TIMESTAMP"},
+        {DateTimeZone.Type, "TIMESTAMP WITH TIME ZONE"}, {Text.Type, "VARCHAR"}, {Binary.Type, "VARBINARY"}
+    }),
+
+    Base = Common[MergeOverrides]("Sql92", [
+        SqlGetTypeInfo = SqlGetTypeInfo,
+        SqlCapabilities = [LimitClauseKind = LimitClauseKind.LimitOffset, FractionalSecondsScale = 6],
+        DefaultTypes = DefaultTypes,
+        SupportedConversions = SupportedConversions,
+        SqlTypesCategories = SqlTypesCategories
+    ], false),
+
+    Literal = (text as text) => [Text = text],
+    Cast = (text as text, sqlType as text) => [Text = "CAST(" & text & " AS " & sqlType & ")"],
+    ConstantVisitor = [
+        BOOLEAN = each Literal(if _ then "TRUE" else "FALSE"),
+        SMALLINT = each Cast(Number.ToText(_, "D", "en-US"), "SMALLINT"),
+        INTEGER = each Cast(Number.ToText(_, "D", "en-US"), "INTEGER"),
+        BIGINT = each Cast(Number.ToText(_, "D", "en-US"), "BIGINT"),
+        // an exact literal keeps every digit; CAST(... AS DECIMAL) without a size would round
+        DECIMAL = each Literal(Number.ToText(_, null, "en-US")),
+        DOUBLE = each Cast(Number.ToText(_, "G17", "en-US"), "DOUBLE"),
+        DATE = each Literal("DATE '" & Date.ToText(_, [Format = "yyyy-MM-dd", Culture = "en-US"]) & "'"),
+        TIME = each Literal("TIME '" & Time.ToText(_, [Format = "HH:mm:ss.ffffff", Culture = "en-US"]) & "'"),
+        TIMESTAMP = each Literal("TIMESTAMP '"
+            & DateTime.ToText(_, [Format = "yyyy-MM-dd HH:mm:ss.ffffff", Culture = "en-US"]) & "'"),
+        VARCHAR = each Literal("'" & Text.Replace(_, "'", "''") & "'")
+    ],
+
+    Generator = Base & [
+        AstVisitor = Base[AstVisitor] & [
+            LimitClause = (skip, take) =>
+                if skip = 0 and take = null then
+                    error "NoopSkipTakeError"
+                else
+                    let
+                        limit = if take <> null then "LIMIT " & Text.From(take) else "",
+                        offset = if skip <> null and skip > 0 then "OFFSET " & Text.From(skip) else ""
+                    in
+                        [Text = Text.Combine(List.Select({limit, offset}, each _ <> ""), " "),
+                         Location = "AfterQuerySpecification"],
+            Constant = (typeInfo, ast) =>
+                Record.FieldOrDefault(ConstantVisitor, typeInfo[TYPE_NAME], each null)(ast[Value])
+        ]
+    ],
+
+    // Power Query types for the data_type names in information_schema.columns
+    TypeFacets = [
+        BOOLEAN = Type.ReplaceFacets(Logical.Type, [NativeTypeName = "BOOLEAN"]),
+        SMALLINT = Type.ReplaceFacets(Int16.Type, [NativeTypeName = "SMALLINT"]),
+        INTEGER = Type.ReplaceFacets(Int32.Type, [NativeTypeName = "INTEGER"]),
+        BIGINT = Type.ReplaceFacets(Int64.Type, [NativeTypeName = "BIGINT"]),
+        DOUBLE = Type.ReplaceFacets(Double.Type, [NativeTypeName = "DOUBLE", NumericPrecisionBase = 2, NumericPrecision = 53]),
+        DECIMAL = Type.ReplaceFacets(Decimal.Type, [NativeTypeName = "DECIMAL"]),
+        DATE = Type.ReplaceFacets(Date.Type, [NativeTypeName = "DATE"]),
+        TIME = Type.ReplaceFacets(Time.Type, [NativeTypeName = "TIME"]),
+        TIMESTAMP = Type.ReplaceFacets(DateTime.Type, [NativeTypeName = "TIMESTAMP"]),
+        #"TIMESTAMP WITH TIME ZONE" = Type.ReplaceFacets(DateTimeZone.Type, [NativeTypeName = "TIMESTAMP WITH TIME ZONE"]),
+        VARCHAR = Type.ReplaceFacets(Text.Type, [NativeTypeName = "VARCHAR"]),
+        VARBINARY = Type.ReplaceFacets(Binary.Type, [NativeTypeName = "VARBINARY"])
+    ]
+in
+    [SqlGenerator = Generator, TypeFacets = TypeFacets]

@@ -28,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Ref = "feature/CWDI-505-odbc",
+  [string]$Ref = "main",
   [string]$Root = "C:\HelixSandbox",
   [int]$Port = 32010,
   [long]$Orders = 1000000,
@@ -226,7 +226,9 @@ if (-not $SkipChecks) {
   }
 }
 
-Step "Done"
-Write-Host "Report: $Root\logs\odbc-check.txt (passwords and tokens masked). Send it back as it is."
-Write-Host "Sign-ins for the Excel checklist are in $Root\conf\sandbox.properties (user.analyst, user.viewer)."
+Step "Sandbox ready"
+if (-not $SkipChecks) {
+  Write-Host "Report: $Root\logs\odbc-check.txt (passwords and tokens masked). Send it back as it is."
+  Write-Host "Sign-ins for the Excel checklist are in $Root\conf\sandbox.properties (user.analyst, user.viewer)."
+}
 Write-Host "The sandbox keeps running; stop it with $Root\stop-sandbox.ps1."
