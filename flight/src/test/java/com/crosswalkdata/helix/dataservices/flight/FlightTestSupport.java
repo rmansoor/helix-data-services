@@ -31,21 +31,21 @@ import org.apache.arrow.memory.RootAllocator;
  * {@code analyst} (sees everything) and {@code viewer} (sees only {@code customers}), one API token for
  * {@code analyst}, and a self-signed TLS certificate generated with the JDK's keytool. Nothing secret is committed.
  */
-final class FlightTestSupport implements AutoCloseable {
-  static final SecureRandom RANDOM = new SecureRandom();
+public final class FlightTestSupport implements AutoCloseable {
+  public static final SecureRandom RANDOM = new SecureRandom();
 
-  final Path dir;
-  final Fixture fx;
-  final QueryEngine engine;
-  final BufferAllocator allocator = new RootAllocator();
-  final HelixFlightServer server;
-  final Map<String, String> passwords;
-  final String apiToken;
-  final Path certificate;
-  final Path privateKey;
-  final List<ServiceScan> scans = new CopyOnWriteArrayList<>();
+  public final Path dir;
+  public final Fixture fx;
+  public final QueryEngine engine;
+  public final BufferAllocator allocator = new RootAllocator();
+  public final HelixFlightServer server;
+  public final Map<String, String> passwords;
+  public final String apiToken;
+  public final Path certificate;
+  public final Path privateKey;
+  public final List<ServiceScan> scans = new CopyOnWriteArrayList<>();
 
-  FlightTestSupport(String name, long orderRows, boolean tls, SignInGuard guard, SessionTokens sessions)
+  public FlightTestSupport(String name, long orderRows, boolean tls, SignInGuard guard, SessionTokens sessions)
       throws Exception {
     dir = Fixture.work("flight-" + name);
     deleteTree(dir);
@@ -95,7 +95,7 @@ final class FlightTestSupport implements AutoCloseable {
         : new Caller(user, all);
   }
 
-  int port() {
+  public int port() {
     return server.port();
   }
 
@@ -107,7 +107,7 @@ final class FlightTestSupport implements AutoCloseable {
         : base + "&useEncryption=false" + extra;
   }
 
-  static String secret() {
+  public static String secret() {
     byte[] b = new byte[18];
     RANDOM.nextBytes(b);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
@@ -163,7 +163,7 @@ final class FlightTestSupport implements AutoCloseable {
   }
 
   /** Waits for a condition (cancel and cleanup happen on other threads). */
-  static boolean eventually(java.util.function.BooleanSupplier c, Duration max) throws InterruptedException {
+  public static boolean eventually(java.util.function.BooleanSupplier c, Duration max) throws InterruptedException {
     long end = System.nanoTime() + max.toNanos();
     while (System.nanoTime() < end) {
       if (c.getAsBoolean()) return true;
