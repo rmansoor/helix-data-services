@@ -275,9 +275,26 @@ public final class TrayServiceSources implements ServiceSources {
         return expected;
       }
 
+      /**
+       * The first failure, given again to every later call. DuckDB may ask a failed stream for its next batch again
+       * (from another of its threads); it must get the same reason, not a new one made from a half-read answer.
+       */
+      private IOException failure;
+
       @Override
-      public boolean loadNextBatch() throws IOException {
+      public synchronized boolean loadNextBatch() throws IOException {
+        if (failure != null) throw failure;
+        try {
+          return next();
+        } catch (IOException e) {
+          failure = e;
+          throw e;
+        }
+      }
+
+      private boolean next() throws IOException {
         if (cancelled.get()) throw failed("was cancelled");
+        if (stats.finished) return false;
         if (stream == null) start();
         boolean more;
         try {

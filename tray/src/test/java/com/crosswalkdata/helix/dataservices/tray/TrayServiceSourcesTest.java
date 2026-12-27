@@ -259,6 +259,24 @@ class TrayServiceSourcesTest {
     }
   }
 
+  /**
+   * Once a scan has failed, every later call gives the same reason. (DuckDB may ask a failed stream again from
+   * another thread; on CI that second call used to read an already-read refusal and lose Tray's reason.)
+   */
+  @Test
+  void aFailedScanGivesTheSameReasonEveryTime() throws Exception {
+    mode = "busy";
+    var entry = fx.catalog.get("main", "orders").orElseThrow();
+    try (ServiceScan scan = sources().open(entry, new ScanRequest("main", "orders", List.of("order_id"), List.of(),
+        null), allocator, "alice")) {
+      IOException first = assertThrows(IOException.class, () -> scan.reader().loadNextBatch());
+      IOException again = assertThrows(IOException.class, () -> scan.reader().loadNextBatch());
+      assertTrue(first.getMessage().contains("no free worker slot [no_worker]"), first.getMessage());
+      assertEquals(first.getMessage(), again.getMessage());
+    }
+    assertEquals(1, asked.size(), "Tray was asked once");
+  }
+
   @Test
   void noFreeWorkerSaysSo() {
     mode = "busy";
