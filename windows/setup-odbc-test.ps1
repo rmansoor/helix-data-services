@@ -193,10 +193,20 @@ if (-not $SkipOdbc) {
   Write-Host "   installed: $($drv.Name) ($($drv.Attribute['Driver']))"
 
   Step "System DSN '$Dsn' (64-bit)"
-  Remove-OdbcDsn -Name $Dsn -DsnType System -Platform "64-bit" -ErrorAction SilentlyContinue
-  Add-OdbcDsn -Name $Dsn -DriverName $OdbcDriver -DsnType System -Platform "64-bit" -SetPropertyValue @(
-    "host=localhost", "port=$Port", "useEncryption=true", "useSystemTrustStore=false",
-    "trustedCerts=$Root\conf\server.crt", "disableCertificateVerification=false")
+  # Written to the registry as the ODBC administrator does: Add-OdbcDsn goes through the driver's ConfigDSN,
+  # which (27.0.0) does not register a DSN without its window.
+  $ini = "HKLM:\SOFTWARE\ODBC\ODBC.INI"
+  Remove-Item "$ini\$Dsn" -Recurse -ErrorAction SilentlyContinue
+  New-Item -Path "$ini\$Dsn" -Force | Out-Null
+  $props = [ordered]@{
+    Driver = $drv.Attribute["Driver"]; host = "localhost"; port = "$Port"; useEncryption = "true";
+    useSystemTrustStore = "false"; trustedCerts = "$Root\conf\server.crt"; disableCertificateVerification = "false"
+  }
+  foreach ($k in $props.Keys) { New-ItemProperty -Path "$ini\$Dsn" -Name $k -Value $props[$k] -PropertyType String -Force | Out-Null }
+  if (-not (Test-Path "$ini\ODBC Data Sources")) { New-Item -Path "$ini\ODBC Data Sources" -Force | Out-Null }
+  New-ItemProperty -Path "$ini\ODBC Data Sources" -Name $Dsn -Value $OdbcDriver -PropertyType String -Force | Out-Null
+  $check = Get-OdbcDsn -Name $Dsn -DsnType System -Platform "64-bit" -ErrorAction SilentlyContinue
+  if (-not $check) { throw "the DSN '$Dsn' was not registered" }
   Write-Host "   host=localhost port=$Port TLS on, trusting $Root\conf\server.crt; no user or password stored"
 }
 

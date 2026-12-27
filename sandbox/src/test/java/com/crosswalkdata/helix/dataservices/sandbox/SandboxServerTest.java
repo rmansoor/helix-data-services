@@ -161,11 +161,15 @@ class SandboxServerTest {
         || String.valueOf(e.getCause()).contains("wrong user name or password"), e.toString());
   }
 
+  /**
+   * orders_slow takes about 10 s for a million rows, and stopping the query stops the scan. (The Arrow Flight SQL
+   * JDBC driver's cancel() is client-side only, so this closes the statement; ODBC's SQLCancel is checked on Windows.)
+   */
   @Test
-  void theSlowServiceCanBeCancelled() throws Exception {
-    try (Connection c = analyst(); Statement st = c.createStatement()) {
+  void theSlowServiceIsSlowAndStopsWhenTheClientLetsGo() throws Exception {
+    try (Connection c = analyst()) {
+      Statement st = c.createStatement();
       AtomicReference<Throwable> failed = new AtomicReference<>();
-      long started = System.nanoTime();
       Thread t = new Thread(() -> {
         try (ResultSet rs = st.executeQuery("SELECT region, SUM(amount) FROM orders_slow GROUP BY region")) {
           while (rs.next()) {
@@ -176,14 +180,16 @@ class SandboxServerTest {
         }
       });
       t.start();
-      Thread.sleep(800);
+      Thread.sleep(1_500);
       assertTrue(t.isAlive(), "orders_slow should still be running");
-      st.cancel();
+      assertEquals(1, server.server().producer().runningQueries());
+      long stopped = System.nanoTime();
+      st.close();
+      long deadline = System.nanoTime() + 4_000_000_000L;
+      while (server.server().producer().runningQueries() > 0 && System.nanoTime() < deadline) Thread.sleep(20);
+      long ms = (System.nanoTime() - stopped) / 1_000_000;
+      assertEquals(0, server.server().producer().runningQueries(), "the query still runs " + ms + " ms after close");
       t.join(10_000);
-      long ms = (System.nanoTime() - started) / 1_000_000;
-      assertFalse(t.isAlive());
-      assertTrue(failed.get() != null, "the query ended normally after " + ms + " ms");
-      assertTrue(ms < 2_000 + 800, "cancel took " + ms + " ms");
     }
   }
 }

@@ -308,9 +308,9 @@ public static class HelixOdbcCheck
             }
         });
 
-        Check("sign in with an API token", delegate
+        Check("sign in with an API token (and the driver's own chunkBufferCapacity, which it sends to the server)", delegate
         {
-            using (OdbcConnection c = new OdbcConnection(Direct(port, cert, "token=" + token + ";")))
+            using (OdbcConnection c = new OdbcConnection(Direct(port, cert, "token=" + token + ";chunkBufferCapacity=8;")))
             {
                 c.Open();
                 return "customers: " + Show(Rows(c, "SELECT COUNT(*) FROM customers")[0][0]) + " rows";
