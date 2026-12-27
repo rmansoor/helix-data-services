@@ -58,6 +58,17 @@ public record ScanRequest(String project, String service, List<String> columns, 
       return values.stream().map(PushedFilter.class::cast).toList();
     }
 
+    /** The same term with every value shown as {@code ?}, for records that must keep no values (CWDI-499). */
+    public PushedFilter withoutValues() {
+      List<Object> v = new ArrayList<>();
+      if (op == Op.AND || op == Op.OR) {
+        for (PushedFilter t : terms()) v.add(t.withoutValues());
+      } else {
+        for (int i = 0; i < values.size(); i++) v.add(NO_VALUE);
+      }
+      return new PushedFilter(column, op, v);
+    }
+
     /** Every column the term reads. */
     public List<String> columns() {
       if (op != Op.AND && op != Op.OR) return List.of(column);
@@ -100,9 +111,24 @@ public record ScanRequest(String project, String service, List<String> columns, 
         case GE -> ">=";
         default -> op.name();
       };
-      return column + " " + o + (values.isEmpty() ? "" : " " + (op == Op.IN ? values : values.get(0)));
+      return column + " " + o + (values.isEmpty() ? ""
+          : " " + (op == Op.IN ? values.stream().map(PushedFilter::show).toList() : show(values.get(0))));
+    }
+
+    /** A value as SQL writes it: text and dates in quotes, so a record can tell a value from a name. */
+    private static String show(Object v) {
+      return v instanceof CharSequence || v instanceof java.time.temporal.Temporal
+          ? "'" + v.toString().replace("'", "''") + "'" : String.valueOf(v);
     }
   }
+
+  /** Stands for a value a record leaves out. */
+  private static final Object NO_VALUE = new Object() {
+    @Override
+    public String toString() {
+      return "?";
+    }
+  };
 
   /** A reference to the n-th (0-based) bound parameter of the query. */
   public record Param(int index) {

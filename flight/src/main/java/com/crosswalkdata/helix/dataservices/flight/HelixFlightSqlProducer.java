@@ -498,13 +498,17 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     }
   }
 
-  /** One line in the query history (CWDI-499), after the query's own state is gone. Never fails the call. */
+  /**
+   * One line in the query history (CWDI-499), after the query's own state is gone. It keeps no values of the query:
+   * the plan and the message have them as {@code ?}. Never fails the call.
+   */
   private void history(RunningQuery rq, PlannedQuery plan, String user, java.time.Instant startedAt, long started,
                        long rows, String outcome, String message) {
     try {
       engine.history().record(new com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry(
           rq == null ? 0 : rq.id, user, startedAt, rq == null ? 0 : rq.queueMillis(),
-          (System.nanoTime() - started) / 1_000_000, rows, outcome, message, plan.explain(),
+          (System.nanoTime() - started) / 1_000_000, rows, outcome,
+          com.crosswalkdata.helix.dataservices.engine.HistoryRedaction.message(message), plan.explainWithoutValues(),
           rq == null ? 0 : rq.maxSpillBytes(), rq == null ? List.of() : rq.historyScans()));
     } catch (RuntimeException e) {
       LOG.log(Level.WARNING, "query history: " + e);

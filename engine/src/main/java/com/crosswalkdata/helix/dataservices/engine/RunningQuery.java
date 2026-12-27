@@ -90,15 +90,15 @@ public final class RunningQuery implements AutoCloseable {
     return queueMillis;
   }
 
-  /** The history's view of the scans: what each was asked and what it did. No values. */
+  /** The history's view of the scans: what each was asked and what it did. No values: they show as {@code ?}. */
   public List<QueryHistory.Scan> historyScans() {
     List<QueryHistory.Scan> out = new ArrayList<>();
     for (PlannedQuery.ScanPlan sp : plan.scans()) {
       ServiceScan s = scans.get(sp.relation());
       ScanRequest r = requests.get(sp.relation());
       out.add(new QueryHistory.Scan(sp.service().definition().qualifiedName(),
-          s == null ? 0 : s.stats().rowsRead.get(), s != null && s.stats().finished, s == null ? null : s.stats().pushDown,
-          sp.notPushed(), r == null ? null : r.limit(), r == null ? 0 : r.filters().size()));
+          s == null ? 0 : s.stats().rowsRead.get(), s != null && s.stats().finished, s == null ? null : HistoryRedaction.pushDown(s.stats().pushDown),
+          sp.notPushed().stream().map(HistoryRedaction::sql).toList(), r == null ? null : r.limit(), r == null ? 0 : r.filters().size()));
     }
     return out;
   }

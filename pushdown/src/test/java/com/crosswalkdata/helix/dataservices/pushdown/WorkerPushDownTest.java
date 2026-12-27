@@ -51,7 +51,7 @@ class WorkerPushDownTest {
             new PushedFilter("status", Op.IS_NULL, List.of())))), 100L, Map.of("REGION", List.of("North")));
     WorkerPushDown.Plan p = WorkerPushDown.plan(d, scan);
     assertEquals(List.of("id", "amt", "qty", "price"), p.read().columns());
-    assertEquals("[region = North, (amt > 500) OR (status IS_NULL)]", p.read().filters().toString());
+    assertEquals("[region = 'North', (amt > 500) OR (status IS_NULL)]", p.read().filters().toString());
     assertTrue(p.notPushed().get(0).startsWith("total > 10"), p.notPushed().toString());
     assertTrue(p.notPushed().contains("LIMIT (a filter is not pushed)"), p.notPushed().toString());
     assertNull(p.read().limit());

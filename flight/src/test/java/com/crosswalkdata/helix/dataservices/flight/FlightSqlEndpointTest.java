@@ -371,6 +371,10 @@ class FlightSqlEndpointTest {
       assertEquals("main.orders", first.scans().get(0).service());
       assertEquals(1, first.scans().get(0).filtersPushed(), "the push-down decision is kept");
       assertTrue(first.plan().contains("pushed filters"), first.plan());
+      // the history keeps the query's shape, never its values
+      assertFalse(first.plan().contains("SHIPPED"), first.plan());
+      assertTrue(first.plan().contains("pushed filters: [status = ?]"), first.plan());
+      assertTrue(first.plan().contains("'?'"), first.plan());
       assertNull(first.message());
       assertEquals("HDS-EXECUTE", recorded.get(1).outcome());
       assertNotNull(recorded.get(1).message());

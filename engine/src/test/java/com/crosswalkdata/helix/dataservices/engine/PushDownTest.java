@@ -96,7 +96,7 @@ class PushDownTest {
   void oneUnpushableTermNeverCancelsTheOthers() throws Exception {
     Run r = run(on, "SELECT COUNT(*) AS n FROM orders WHERE quantity * 2 > 30 AND region = 'North' "
         + "AND UPPER(status) = 'NEW'", 0);
-    assertEquals("[region = North]", r.request().filters().toString());
+    assertEquals("[region = 'North']", r.request().filters().toString());
     assertEquals(2, r.plan().scans().get(0).notPushed().size(), r.plan().explain());
     assertEquals(Fixture.baselineQuery(baseline,
         "SELECT COUNT(*) AS n FROM orders WHERE quantity * 2 > 30 AND region = 'North' AND UPPER(status) = 'NEW'"),
