@@ -271,7 +271,9 @@ public final class TrayServiceSources implements ServiceSources {
     }
     scan.put("columns", columns);
     scan.put("pushDown", plan.read() == null ? null : pushDown(plan.read()));
-    scan.put("limit", request.limit());
+    // The scan's own limit caps the service step's rows before the engine filters them: right only with no filter.
+    // With filters, a limit goes only inside the push-down, which the worker applies with them or not at all.
+    scan.put("limit", request.filters().isEmpty() ? request.limit() : null);
     return scan;
   }
 

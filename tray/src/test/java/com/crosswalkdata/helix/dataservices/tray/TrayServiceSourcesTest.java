@@ -221,6 +221,15 @@ class TrayServiceSourcesTest {
     assertFalse(asked.get(0).get("scan").has("owner"));
   }
 
+  /** CWDI-513 live check: a filter the worker can't apply must not lose rows to a limit it applies first. */
+  @Test
+  void aLimitWithAFilterNotPushedStaysInTheEngine() throws Exception {
+    String q = "SELECT order_id FROM orders WHERE region = 'North' AND quantity > 18 ORDER BY order_id LIMIT 5";
+    assertEquals(Fixture.baselineQuery(baseline, q), sql(q, null));
+    assertTrue(asked.get(0).get("scan").get("limit").isNull(), "no limit on the service step's rows");
+    assertTrue(asked.get(0).get("scan").get("pushDown").isNull());
+  }
+
   @Test
   void anErrorInTraysEndLineFailsTheQuery() {
     mode = "error";
