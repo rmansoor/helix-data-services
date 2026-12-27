@@ -38,6 +38,7 @@ jobs:
           $report = Get-Content C:\HelixSandbox\logs\powerbi-check.txt -Raw
           Add-Content $env:GITHUB_STEP_SUMMARY ("``````" + "`n" + $report + "`n" + "``````")
           if ($report -match "(?m)^FAIL") { Write-Host "::error::some connector checks failed; see the summary"; exit 1 }
+          exit 0   # PQTest's own exit codes (for example delete-credential's) are not the result; the report is
       - name: Sandbox log
         if: ${{ always() }}
         shell: powershell

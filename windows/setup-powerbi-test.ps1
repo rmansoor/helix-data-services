@@ -261,6 +261,7 @@ if ($Probes) {
 
 # leave no sign-in behind in PQTest's store
 & $pqtest delete-credential -e $mez -q $q.nav -p | Out-Null
+$global:LASTEXITCODE = 0
 
 $report = @("Helix Data Services Power BI connector check (CWDI-504): $passed passed, $failed failed, " +
   (Get-Date -Format "yyyy-MM-dd HH:mm") + ", " + [Environment]::OSVersion.VersionString + ", PQTest 2.160.2") + $lines
