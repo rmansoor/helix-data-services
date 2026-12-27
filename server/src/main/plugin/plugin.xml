@@ -5,9 +5,9 @@
      Calcite and DuckDB copies can't clash with the web application's. -->
 <plugin title="Helix Data Services" loader="OVERRIDING" name="helix-data-services">
   <lifecycle-listener class="com.crosswalkdata.helix.dataservices.server.DataServicesLifecycle"/>
-  <!-- Service definitions (.hds) live next to their pipelines. Registering the type lets the repository keep and
-       import them; the manifest's guards hide them from users without "Query data services" and let only
-       "Manage data services" change them. They have no viewer: they are opened from the pipeline. -->
+  <!-- Service definitions (.hds) live next to their pipelines. The plugin writes them itself (publishing, CWDI-499);
+       registering the type lets the manifest's guards hide them from users without "Query data services" and let
+       only "Manage data services" change them. They have no viewer: they are opened from the pipeline. -->
   <content-types>
     <content-type type="hds" mime-type="application/json">
       <title>Data service</title>

@@ -60,5 +60,6 @@
     }
   ],
   "settings": ["data-services.properties"],
+  "data": [{ "root": "plugin", "path": "tls", "secret": true }],
   "pdi": { "folder": "helix-data-services" }
 }
