@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Helix Data Services (CWDI-487): published pipeline steps as read-only SQL tables over Arrow Flight SQL.
+     Settings: data-services.properties in this folder; restart the server after changing them.
+     The OVERRIDING loader takes classes from lib/ first, so the plugin's own Arrow, Netty, gRPC, Guava, Jackson,
+     Calcite and DuckDB copies can't clash with the web application's. -->
+<plugin title="Helix Data Services" loader="OVERRIDING" name="helix-data-services">
+  <lifecycle-listener class="com.crosswalkdata.helix.dataservices.server.DataServicesLifecycle"/>
+  <!-- Service definitions (.hds) live next to their pipelines. The plugin writes them itself (publishing, CWDI-499);
+       registering the type lets the manifest's guards hide them from users without "Query data services" and let
+       only "Manage data services" change them. They have no viewer: they are opened from the pipeline. -->
+  <content-types>
+    <content-type type="hds" mime-type="application/json">
+      <title>Data service</title>
+      <description>Helix Data Services definition: a pipeline step published as a SQL table</description>
+      <operations/>
+    </content-type>
+  </content-types>
+</plugin>

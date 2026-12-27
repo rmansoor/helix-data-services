@@ -25,6 +25,10 @@ Java 21 and Maven:
 mvn -B verify
 ```
 
+The plugin modules (`server`, `kettle`, `connector`, `hpk`) build with `-Phelix`. They compile against the Helix
+server, Kettle and helix-plugin-core from the rmansoor GitHub Packages registry, which needs a token that can read
+packages (CI uses its own).
+
 Arrow needs `--add-opens=java.base/java.nio=ALL-UNNAMED` in every JVM that runs the server or loads the JDBC driver.
 
 ## Versions
@@ -55,6 +59,10 @@ Every third-party dependency must be Apache-2.0, MIT or BSD compatible (see the 
 | `engine` | CWDI-491 | The query engine: Calcite parses, validates and plans; push-down asks each service scan for only the columns, filters and limit it needs; a warm, locked-down DuckDB instance per admission slot runs the whole query over the Arrow scans with memory, thread and spill limits. Cancel, timeouts, plan cache, EXPLAIN. |
 | `flight` | CWDI-494 | The Arrow Flight SQL endpoint: its own TLS listener; sign-in with user/password (a short-lived session token comes back) or a Helix API token, behind a lockout after repeated failures; statements and prepared statements with typed Arrow parameters; metadata from the catalog filtered by the caller's rights; cancel, deadlines and Helix error codes; actions `helix.explain`, `helix.service.annotations`, `helix.ping`, `helix.sign-out`. |
 | `tray` | CWDI-492 | `TrayServiceSources`: runs each scan on a Tray worker through Tray's rows transport (`POST /api/v1/rows`, `format: arrow`). It sends the pinned version, the declared columns, the worker's push-down plan and the querying user (for fair sharing), and reads the Arrow stream back. A scan counts only if it ends with Tray's end line, with no error and the right row count; anything else fails the query with `HDS-SCAN-FAILED`. Cancel closes the call. Tray needs the scan support from kettle-tray #69, and the worker needs the Tray plugin from pentaho-kettle #57. |
+| `server` | CWDI-502 | The Helix server plugin (profile `helix`): the catalog over the repository's `.hds` files (polled), sign-in with the server's users and API tokens, the "Query data services" permission and file rights per user, the endpoint and Tray scans from `data-services.properties`, and the driver download and connect page. See [docs/server-plugin.md](docs/server-plugin.md). |
+| `kettle` | CWDI-502 | The **Helix Data Services** connection type for pipelines (a Kettle database plugin; the driver is in its own `lib/`). |
+| `connector` | CWDI-502 | The datasets connector (helix-plugin-core SPI): browse, describe and read services with column, filter and limit push-down. |
+| `hpk` | CWDI-502 | Lays out `helix-data-services-<version>.hpk` (kind `both`) and its SBOM; CI builds the package. |
 
 ## Build
 

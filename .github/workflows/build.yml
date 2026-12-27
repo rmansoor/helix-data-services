@@ -1,7 +1,10 @@
 name: build
 
-# Builds and tests Helix Data Services on every pull request and every push to main. Everything it needs is public,
-# so no secret is used. release.yml builds through here with the version it releases.
+# Builds and tests Helix Data Services on every pull request and every push to main, and lays out the Helix plugin
+# package (CWDI-502). The plugin modules (profile helix) compile against the Helix server, Kettle and
+# helix-plugin-core from the rmansoor GitHub Packages registry, which needs a token even for public packages: the run's
+# own GITHUB_TOKEN (packages: read) is enough, so no secret is used. release.yml builds through here with the version
+# it releases. The package is not signed here: signing is a release step that needs the user's go.
 
 on:
   push:
@@ -30,7 +33,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -57,8 +63,27 @@ jobs:
           esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # The token stays in an environment variable; settings.xml only refers to it.
+      - name: Write Maven settings
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings>
+            <servers>
+              <server>
+                <id>github-packages</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          XML
+
+      # -U: the cached Maven repository may hold older snapshots of the server, Kettle or helix-plugin-core.
       - name: Build and test
-        run: mvn -B -ntp verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mvn -B -ntp -U -Phelix verify
 
       - name: Test results
         if: ${{ !cancelled() }}
@@ -86,6 +111,30 @@ jobs:
             printf '| Built from | |\n|---|---|\n| helix-data-services | %s (%s) |\n| Java | 21 |\n' "$VERSION" "$GITHUB_SHA"
             printf '\nhelix-jdbc-%s.jar SHA-256: `%s`\n' "$VERSION" "$(cut -d' ' -f1 "dist/helix-jdbc-$VERSION.jar.sha256")"
           } > dist/build-info.md
+
+      # Every library the package ships must be Apache-2.0, MIT or BSD compatible.
+      - name: Licence check
+        shell: bash
+        run: python3 scripts/check-licenses.py hpk/target/bom.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - id: hpk
+        name: Plugin package
+        uses: rmansoor/helix-plugin-core/.github/actions/build-hpk@main
+        with:
+          manifest: hpk/target/hpk/helix-plugin.json
+          version: ${{ steps.version.outputs.version }}
+          server: hpk/target/hpk/server
+          pdi: hpk/target/hpk/pdi
+          sbom: hpk/target/bom.json
+          out: dist
+
+      - name: Package contents
+        env:
+          PACKAGE: ${{ steps.hpk.outputs.package }}
+        run: |
+          ls -l "$PACKAGE"
+          (cd dist && sha256sum "$(basename "$PACKAGE")" > "$(basename "$PACKAGE").sha256")
+          unzip -l "$PACKAGE" | awk 'NR>3 {print $4}' | grep -v '/$' | grep -v '^$' | sed 's|/[^/]*\.jar$|/*.jar|' | sort | uniq -c
 
       - uses: actions/upload-artifact@v4
         with:

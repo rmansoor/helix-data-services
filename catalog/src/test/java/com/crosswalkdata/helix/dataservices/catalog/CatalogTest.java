@@ -100,6 +100,31 @@ class CatalogTest {
     assertEquals(d, again.get("sales", "orders").orElseThrow().definition());
   }
 
+  /** Polling the repository (the server plugin): unchanged files aren't read again, and the version only moves on a change. */
+  @Test
+  void refreshReadsOnlyWhatChanged() throws Exception {
+    publisher.publish(req("sales", "orders", "/public/sales/orders.hpl"));
+    publisher.publish(req("finance", "orders", "/public/finance/orders.hpl"));
+    ServiceCatalog polled = new ServiceCatalog(store, projects);
+    polled.build();
+    long version = polled.version();
+    long reads = store.reads.get();
+    assertFalse(polled.refresh());
+    assertEquals(version, polled.version());
+    assertEquals(reads, store.reads.get());
+
+    // another server (or a person) changes one file and removes another
+    Path changed = repo.resolve("public/sales/orders.hds");
+    Files.writeString(changed, Files.readString(changed).replace("Orders by region", "Orders by region, changed"));
+    Files.setLastModifiedTime(changed, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5_000));
+    Files.delete(repo.resolve("public/finance/orders.hds"));
+    assertTrue(polled.refresh());
+    assertEquals(reads + 1, store.reads.get());
+    assertTrue(polled.version() > version);
+    assertEquals("Orders by region, changed", polled.get("sales", "orders").orElseThrow().definition().description());
+    assertTrue(polled.get("finance", "orders").isEmpty());
+  }
+
   @Test
   void defaultProjectIsMain() {
     Publisher.Request r = req(null, "orders", "/public/orders.hpl");

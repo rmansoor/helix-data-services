@@ -9,7 +9,7 @@ driver speaks Arrow Flight SQL to it. Its libraries (Apache Arrow, gRPC, Netty, 
 
 - Driver class: `com.crosswalkdata.helix.jdbc.HelixDriver`. It registers itself, so most tools find it on their own.
 - Java 21 or later. The JVM needs `--add-opens=java.base/java.nio=ALL-UNNAMED`, because Apache Arrow reads off-heap
-  memory. In DBeaver, add it to `dbeaver.ini` after `-vmargs`.
+  memory. DBeaver (26.x) already starts with it; for other tools, add it to the tool's JVM options.
 
 ## URL
 
@@ -76,11 +76,18 @@ Server errors arrive as `SQLException` with the Helix code at the start of the m
    - **Libraries:** add `helix-jdbc-<version>.jar`.
 3. **New connection > Helix Data Services**: enter the host, user and password. To choose a project, open **Driver
    properties** and set `project`.
-4. Add `--add-opens=java.base/java.nio=ALL-UNNAMED` to `dbeaver.ini` and restart DBeaver.
+4. Nothing to add to `dbeaver.ini`: DBeaver 26.x already starts with `--add-opens=java.base/java.nio=ALL-UNNAMED`
+   (checked with DBeaver Community 26.3.1). Older versions need it added after `-vmargs`.
 
-## Not yet
+The driver is also offered for download on the Helix server: **Connect to Helix Data Services**
+(`/pentaho/plugin/helix-data-services/api/v1/connect`), for users with the "Query data services" permission.
 
-- **Pipelines reading a service:** a Helix Data Services database type for the Table input step is a separate change
-  in the pipeline engine.
-- **Download from the Helix console:** separate.
-- **Releases:** they follow the semantic-versioning flow, and need the owner's yes.
+## Pipelines
+
+The Helix Data Services plugin adds the **Helix Data Services** connection type, so a Table input step reads a
+service with SQL. Host and port are the server's endpoint; the database name is the project (empty for `main`). The
+driver ships inside the plugin's Kettle folder, so nothing is copied into the server's or the designer's libraries.
+
+## Releases
+
+Releases follow the semantic-versioning flow in [RELEASING.md](../RELEASING.md), and need the owner's yes.

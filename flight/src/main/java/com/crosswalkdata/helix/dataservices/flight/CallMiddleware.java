@@ -170,7 +170,7 @@ public final class CallMiddleware implements FlightServerMiddleware {
         throw FlightErrors.error(CallStatus.UNAUTHENTICATED, "HDS-SIGNIN-LOCKED", "too many failed sign-ins for this "
             + "user from this address; try again later or ask an administrator to unlock it");
       }
-      Optional<Caller> c = user.isEmpty() ? Optional.empty() : signIn.password(user, password);
+      Optional<Caller> c = user.isEmpty() ? Optional.empty() : signIn.password(user, password, address);
       if (c.isEmpty()) {
         guard.failed(address, user);
         LOG.log(Level.WARNING, "Data services sign-in failed for user ''{0}'' from {1} ({2} of {3} allowed failures "
@@ -184,7 +184,7 @@ public final class CallMiddleware implements FlightServerMiddleware {
 
     private Caller apiToken(String token, String address) {
       blockedCheck(address);
-      Optional<Caller> c = token.isEmpty() ? Optional.empty() : signIn.apiToken(token);
+      Optional<Caller> c = token.isEmpty() ? Optional.empty() : signIn.apiToken(token, address);
       if (c.isEmpty()) {
         guard.failed(address);
         LOG.log(Level.WARNING, "Data services API token rejected from {0} ({1} of {2} allowed failures)", address,

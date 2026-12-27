@@ -1,0 +1,28 @@
+{
+  "descriptorVersion": 1,
+  "id": "helix-data-services",
+  "name": "Helix Data Services",
+  "description": "Published Helix Data Services: each service is a read-only table in its project. Reads go to the server's Flight SQL endpoint, with the columns, filters and limit pushed down into the service's pipeline where it can.",
+  "category": "api",
+  "kind": "native",
+  "native": { "factoryClass": "com.crosswalkdata.helix.dataservices.connector.HelixServicesConnector" },
+  "properties": [
+    { "name": "host", "label": "Server", "type": "string", "required": true, "group": "basic",
+      "help": "Host name of the Helix server whose Flight SQL endpoint serves the services." },
+    { "name": "port", "label": "Port", "type": "int", "default": 32010, "group": "basic" },
+    { "name": "project", "label": "Project", "type": "string", "group": "basic",
+      "help": "Only this project's services; empty for every project the account may see." },
+    { "name": "user", "label": "User name", "type": "string", "group": "auth" },
+    { "name": "password", "label": "Password", "type": "string", "secret": true, "group": "auth" },
+    { "name": "token", "label": "API token", "type": "string", "secret": true, "group": "auth",
+      "help": "A Helix API token (hlx_...) of the account the connection reads as." },
+    { "name": "caCertificate", "label": "Server certificate authority (PEM)", "type": "text", "group": "advanced",
+      "help": "Only when the server's TLS certificate isn't signed by an authority the Java trust store knows." }
+  ],
+  "auth": [
+    { "id": "password", "label": "User name and password", "properties": ["user", "password"] },
+    { "id": "token", "label": "API token", "properties": ["token"] }
+  ],
+  "capabilities": ["read", "browse", "test", "pushdown"],
+  "limits": { "connectTimeoutSeconds": 30, "queryTimeoutSeconds": 600, "fetchSize": 65536 }
+}

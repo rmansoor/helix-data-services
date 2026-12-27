@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -45,7 +44,10 @@ final class ExecutorPool implements AutoCloseable {
       Files.createDirectories(tempDir);
       Properties p = new Properties();
       p.setProperty("jdbc_stream_results", "true");
-      Connection c = DriverManager.getConnection("jdbc:duckdb:", p);
+      // The driver directly, not DriverManager: inside the Helix server this runs in the plugin's own class loader,
+      // where DriverManager (loaded by the JDK, registered from the web application) never sees DuckDB's driver.
+      Connection c = new org.duckdb.DuckDBDriver().connect("jdbc:duckdb:", p);
+      if (c == null) throw new SQLException("DuckDB refused jdbc:duckdb:");
       try (Statement st = c.createStatement()) {
         st.execute("SET threads = " + settings.threads());
         st.execute("SET memory_limit = '" + settings.memoryLimit() + "'");
