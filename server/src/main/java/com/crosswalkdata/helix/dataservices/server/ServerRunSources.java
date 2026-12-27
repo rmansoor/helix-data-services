@@ -141,7 +141,8 @@ final class ServerRunSources implements ServiceSources {
         ServerRunScans.Outcome o = scan.finish();
         return new TrayServiceSources.End(o.rows(), o.pushDown());
       } catch (ServerRunScans.ScanException e) {
-        throw new TrayServiceSources.Failed(words(e));
+        throw e.reason() == ServerRunScans.ScanException.Reason.LIMIT ? new TrayServiceSources.LimitReached(words(e))
+            : new TrayServiceSources.Failed(words(e));
       }
     }
 

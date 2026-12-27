@@ -207,7 +207,7 @@ class ServerRunSourcesTest {
     for (String m : List.of("refused", "busy", "limit", "miscount")) {
       mode = m;
       EngineException e = assertThrows(EngineException.class, () -> sql("SELECT COUNT(*) FROM orders", "alice"), m);
-      assertEquals("HDS-SCAN-FAILED", e.code(), m);
+      assertEquals(m.equals("limit") ? "HDS-ROW-LIMIT" : "HDS-SCAN-FAILED", e.code(), m);
       assertFalse(e.getMessage().isEmpty());
     }
   }

@@ -7,6 +7,7 @@ import com.crosswalkdata.helix.dataservices.engine.EngineSettings;
 import com.crosswalkdata.helix.dataservices.engine.QueryEngine;
 import com.crosswalkdata.helix.dataservices.engine.ServiceSources;
 import com.crosswalkdata.helix.dataservices.flight.HelixFlightServer;
+import com.crosswalkdata.helix.dataservices.flight.HelixFlightSqlProducer;
 import com.crosswalkdata.helix.dataservices.flight.SessionTokens;
 import com.crosswalkdata.helix.dataservices.flight.SignInGuard;
 import com.crosswalkdata.helix.dataservices.tray.TrayServiceSources;
@@ -83,7 +84,9 @@ final class DataServicesRuntime implements AutoCloseable {
     try {
       started = new HelixFlightServer(engine, catalog, new PlatformSignIn(server, access),
           HelixFlightServer.Settings.tls(settings.host(), settings.port(), settings.certificateChain(),
-              settings.privateKey()).with(SignInGuard.defaults(), SessionTokens.defaults()), engineAllocator).start();
+              settings.privateKey()).with(SignInGuard.defaults(), SessionTokens.defaults())
+              .with(HelixFlightSqlProducer.Limits.defaults().withIdleStream(settings.idleStream())), engineAllocator)
+          .start();
     } catch (Exception e) {
       engine.close();
       allocator.close();

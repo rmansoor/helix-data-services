@@ -153,8 +153,18 @@ public final class TrayServiceSources implements ServiceSources {
   }
 
   /** Why a scan failed, as words that follow "the scan of SERVICE". */
-  public static final class Failed extends IOException {
+  public static class Failed extends IOException {
     public Failed(String why) {
+      super(why);
+    }
+  }
+
+  /**
+   * The scan reached a row, byte or time limit (CWDI-499): the result would be cut, so the query fails with
+   * HDS-ROW-LIMIT, never a short result.
+   */
+  public static final class LimitReached extends Failed {
+    public LimitReached(String why) {
       super(why);
     }
   }
@@ -207,6 +217,10 @@ public final class TrayServiceSources implements ServiceSources {
         throw new Failed("ended without Tray's end line");
       }
       if (end.hasNonNull("error")) {
+        if (end.hasNonNull("stoppedBy")) {
+          throw new LimitReached("reached its " + end.path("stoppedBy").asText() + " limit on Tray: "
+              + end.path("error").asText());
+        }
         throw new Failed("failed on Tray: " + end.path("error").asText());
       }
       return new End(end.path("rows").asLong(-1), end.path("pushDown").isTextual() ? end.path("pushDown").asText() : null);
@@ -365,6 +379,14 @@ public final class TrayServiceSources implements ServiceSources {
       return new IOException("HDS-SCAN-FAILED: the scan of " + service + " " + why);
     }
 
+    private IOException failed(Failed e) {
+      if (!(e instanceof LimitReached)) return failed(e.getMessage());
+      if (stats.stoppedAtNanos == 0) stats.stoppedAtNanos = System.nanoTime();
+      return new IOException("HDS-ROW-LIMIT: the scan of " + service + " " + e.getMessage()
+          + ". The result would be cut, so the query fails. Add a filter or a LIMIT, or ask an admin to raise "
+          + "scan.maxRows, scan.maxBytes or scan.maxSeconds (and Tray's tray.scans.* limits)");
+    }
+
     final class Reader extends ArrowReader {
       private final Schema expected;
       private InputStream in;
@@ -426,7 +448,7 @@ public final class TrayServiceSources implements ServiceSources {
         try {
           in = feed.open(startTimeout);
         } catch (Failed e) {
-          throw cancelled.get() ? failed("was cancelled") : failed(e.getMessage());
+          throw cancelled.get() ? failed("was cancelled") : failed(e);
         }
         if (cancelled.get()) {
           feed.cancel();
@@ -451,7 +473,7 @@ public final class TrayServiceSources implements ServiceSources {
         try {
           end = feed.end(in);
         } catch (Failed e) {
-          throw failed(e.getMessage());
+          throw failed(e);
         } catch (IOException | RuntimeException e) {
           throw failed("ended without its end line");
         }

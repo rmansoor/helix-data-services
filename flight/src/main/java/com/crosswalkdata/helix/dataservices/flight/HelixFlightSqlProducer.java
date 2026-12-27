@@ -107,10 +107,16 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
    * @param statementTtl        an executed-but-never-fetched statement is dropped after this
    * @param preparedIdleTtl     a prepared statement unused for this long is closed
    * @param maxPreparedPerUser  open prepared statements one user may hold
+   * @param idleStream          a query whose client reads none of its rows for this long is stopped with HDS-TIMEOUT
+   *                            and frees its slot (CWDI-499); zero for no limit
    */
-  public record Limits(Duration statementTtl, Duration preparedIdleTtl, int maxPreparedPerUser) {
+  public record Limits(Duration statementTtl, Duration preparedIdleTtl, int maxPreparedPerUser, Duration idleStream) {
     public static Limits defaults() {
-      return new Limits(Duration.ofMinutes(10), Duration.ofHours(1), 1_000);
+      return new Limits(Duration.ofMinutes(10), Duration.ofHours(1), 1_000, Duration.ofMinutes(5));
+    }
+
+    public Limits withIdleStream(Duration idle) {
+      return new Limits(statementTtl, preparedIdleTtl, maxPreparedPerUser, idle);
     }
   }
 
@@ -458,7 +464,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
           rows += in.getRowCount();
           more = r.loadNextBatch(); // look ahead, so the last batch can carry the completion record
         }
-        awaitReady(listener, bp, rq, callContext);
+        awaitReady(listener, bp, rq, callContext, limits.idleStream);
         batches++;
         if (more) {
           listener.putNext();
@@ -486,13 +492,21 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     }
   }
 
-  private static void awaitReady(ServerStreamListener listener, BackpressureStrategy.CallbackBackpressureStrategy bp,
-                                 RunningQuery rq, io.grpc.Context callContext) {
+  static void awaitReady(ServerStreamListener listener, BackpressureStrategy.CallbackBackpressureStrategy bp,
+                         RunningQuery rq, io.grpc.Context callContext, Duration idle) {
     // gRPC flow control: wait until the client can take more. The ready callback can be missed, so poll too.
+    long since = System.nanoTime();
     while (!listener.isReady()) {
       if (listener.isCancelled() || callContext.isCancelled() || rq.cancelledAtNanos() != 0) {
         rq.cancel();
         throw new EngineException("HDS-CANCELLED", "the client cancelled or went away");
+      }
+      if (!idle.isZero() && !idle.isNegative() && System.nanoTime() - since > idle.toNanos()) {
+        // a client that stopped reading would hold the slot, the executor and the scan for good
+        rq.cancel();
+        throw new EngineException("HDS-TIMEOUT", "the client read none of the result for "
+            + (idle.toMillis() < 1000 ? idle.toMillis() + " ms" : idle.toSeconds() + " s")
+            + ", so the query was stopped (idle stream timeout)");
       }
       bp.waitForListener(50);
     }

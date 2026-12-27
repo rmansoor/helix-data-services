@@ -40,7 +40,7 @@ same rules as their runs on workers, at the pipeline version the service pins. I
 (`GET /plugin/studio-pipelines/api/v1/runs/scans`) and audited, and needs no `tray.url` or `tray.token`. On a server
 without that service, scans go to `tray.url`. `scan.source=tray` always uses `tray.url`.
 
-Engine limits (`engine.slots`, `engine.memory`, `engine.temp`, `engine.threads`, `engine.timeoutSeconds`), admission limits (`engine.maxPerUser`, `engine.maxPerService`, `engine.queueSeconds`: a query that can't start waits in one first-come, first-served queue, then fails with `HDS-BUSY` naming the limit), scan limits
+Engine limits (`engine.slots`, `engine.memory`, `engine.temp`, `engine.threads`, `engine.timeoutSeconds`), admission limits (`engine.maxPerUser`, `engine.maxPerService`, `engine.queueSeconds`: a query that can't start waits in one first-come, first-served queue, then fails with `HDS-BUSY` naming the limit), the idle stream timeout (`flight.idleStreamSeconds`: a query whose client reads none of its rows for that long is stopped with `HDS-TIMEOUT`), scan limits
 (`scan.maxRows`, `scan.maxBytes`, `scan.maxSeconds`, `scan.startTimeoutSeconds`) and `catalog.refreshSeconds` have
 safe defaults; see the comments in the file.
 
@@ -76,3 +76,7 @@ Java.
 
 The connection type **Helix Data Services** reads a service from a Table input step: host, port, and the project as
 the database name. See [jdbc.md](jdbc.md).
+
+A scan that reaches `scan.maxRows`, `scan.maxBytes` or `scan.maxSeconds` (or Tray's `tray.scans.*` limits) fails the
+query with `HDS-ROW-LIMIT`: the result would be cut, and Helix never returns part of a result as if it were all of it.
+JDBC `setMaxRows` is different: it returns exactly that many rows, as JDBC defines.

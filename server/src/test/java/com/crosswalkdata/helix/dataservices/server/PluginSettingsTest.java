@@ -37,6 +37,7 @@ class PluginSettingsTest {
     assertEquals(4, s.maxPerUser());
     assertEquals(8, s.maxPerService());
     assertEquals(Duration.ofSeconds(30), s.queueTimeout());
+    assertEquals(Duration.ofMinutes(5), s.idleStream());
   }
 
   @Test
