@@ -31,6 +31,15 @@ tray.url=https://tray.example.com:8670
 tray.token=ENC:...                  # the server's encrypted form is accepted
 ```
 
+### Where scans run
+
+With `scan.source=auto` (the default), a server whose Studio Pipelines offers data service scans as runs of the
+server (CWDI-513; helix-plugin-core `ServerRunScans`) runs each scan that way. The scan is a short run on the workers
+that take this server's runs (the bundled Tray worker on a default server). It is made as the querying user, with the
+same rules as their runs on workers, at the pipeline version the service pins. It is listed while it runs
+(`GET /plugin/studio-pipelines/api/v1/runs/scans`) and audited, and needs no `tray.url` or `tray.token`. On a server
+without that service, scans go to `tray.url`. `scan.source=tray` always uses `tray.url`.
+
 Engine limits (`engine.slots`, `engine.memory`, `engine.temp`, `engine.threads`, `engine.timeoutSeconds`), scan limits
 (`scan.maxRows`, `scan.maxBytes`, `scan.maxSeconds`, `scan.startTimeoutSeconds`) and `catalog.refreshSeconds` have
 safe defaults; see the comments in the file.

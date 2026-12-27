@@ -34,19 +34,22 @@ import java.util.function.UnaryOperator;
  * @param scanMaxBytes     the most bytes one scan may return
  * @param scanMaxSeconds   the most time one scan may take
  * @param scanStartTimeout how long to wait for Tray to start a scan
+ * @param scanSource       {@code auto}: scans are runs of this server when it offers them (CWDI-513), else go to
+ *                         {@code tray.url}; {@code tray}: always to {@code tray.url}
  */
 public record PluginSettings(boolean enabled, String host, int port, Path certificateChain, Path privateKey,
                              List<String> projects, int slots, String memoryLimit, String maxTempSize, int threads,
                              Duration statementTimeout, Duration refresh, URI tray, String trayToken,
                              String trayRepository, long scanMaxRows, long scanMaxBytes, int scanMaxSeconds,
-                             Duration scanStartTimeout) {
+                             Duration scanStartTimeout, String scanSource) {
 
   public static final String FILE = "data-services.properties";
 
   static final Set<String> KEYS = Set.of("flight.enabled", "flight.host", "flight.port", "tls.certificate",
       "tls.privateKey", "projects", "engine.slots", "engine.memory", "engine.temp", "engine.threads",
       "engine.timeoutSeconds", "catalog.refreshSeconds", "tray.url", "tray.token", "tray.repository",
-      "scan.maxRows", "scan.maxBytes", "scan.maxSeconds", "scan.startTimeoutSeconds");
+      "scan.maxRows", "scan.maxBytes", "scan.maxSeconds", "scan.startTimeoutSeconds",
+      "scan.source");
 
   /** The token is never part of the text form. */
   @Override
@@ -99,6 +102,13 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
       throw new IllegalArgumentException("tray.url is set but tray.token is empty");
     }
     String repository = text(p, "tray.repository", "");
+    String source = text(p, "scan.source", "auto").toLowerCase(Locale.ROOT);
+    if (!source.equals("auto") && !source.equals("tray")) {
+      throw new IllegalArgumentException("scan.source must be auto or tray");
+    }
+    if (source.equals("tray") && trayUrl == null) {
+      throw new IllegalArgumentException("scan.source=tray needs tray.url and tray.token");
+    }
     return new PluginSettings(enabled, host, port, cert, key, List.copyOf(projects),
         (int) number(p, "engine.slots", 4, 1, 256), text(p, "engine.memory", "512MB"), text(p, "engine.temp", "8GB"),
         (int) number(p, "engine.threads", 4, 1, 256),
@@ -107,7 +117,7 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
         trayUrl, token.isEmpty() ? null : token, repository.isEmpty() ? null : repository,
         number(p, "scan.maxRows", 1_000_000, 1, 10_000_000), number(p, "scan.maxBytes", 1L << 30, 1, 1L << 40),
         (int) number(p, "scan.maxSeconds", 600, 1, 86_400),
-        Duration.ofSeconds(number(p, "scan.startTimeoutSeconds", 60, 1, 3_600)));
+        Duration.ofSeconds(number(p, "scan.startTimeoutSeconds", 60, 1, 3_600)), source);
   }
 
   private static String text(Properties p, String key, String dflt) {

@@ -54,6 +54,14 @@
       <scope>provided</scope>
       <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
     </dependency>
+    <!-- ServerRunScans (CWDI-513): the server's own copy in WEB-INF/lib, shared with Studio Pipelines -->
+    <dependency>
+      <groupId>org.pentaho.helix</groupId>
+      <artifactId>helix-plugin-core</artifactId>
+      <version>${helix-plugin-core.version}</version>
+      <scope>provided</scope>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
     <dependency>
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-core</artifactId>
@@ -100,6 +108,13 @@
     <dependency>
       <groupId>com.crosswalkdata.helix</groupId>
       <artifactId>helix-data-services-flight</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-data-services-engine</artifactId>
       <version>${project.version}</version>
       <type>test-jar</type>
       <scope>test</scope>

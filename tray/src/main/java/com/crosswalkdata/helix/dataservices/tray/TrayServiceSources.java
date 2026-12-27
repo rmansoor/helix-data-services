@@ -115,7 +115,115 @@ public final class TrayServiceSources implements ServiceSources {
     // Asynchronous: the engine registers every scan before it starts, and cancel must work while Tray finds a slot.
     CompletableFuture<HttpResponse<InputStream>> answer = http.sendAsync(call, HttpResponse.BodyHandlers.ofInputStream());
     Schema expected = ArrowTypes.sourceSchema(d, request.columns());
-    return new TrayScan(d.qualifiedName(), expected, answer, allocator, settings.startTimeout());
+    return new TrayScan(d.qualifiedName(), expected, new TrayFeed(answer), allocator, settings.startTimeout());
+  }
+
+  /**
+   * A scan read from another feed of Arrow batches (CWDI-513: a scan that is a run of the server), with the same
+   * checks: the declared schema, the end, the row count, cancel.
+   */
+  public static ServiceScan read(String service, Schema expected, Feed feed, BufferAllocator allocator,
+                                 Duration startTimeout) {
+    return new TrayScan(service, expected, feed, allocator, startTimeout);
+  }
+
+  /** Where a scan's Arrow stream comes from, and how it ended. */
+  public interface Feed {
+    /**
+     * The Arrow stream, read without reading ahead past its end-of-stream marker.
+     *
+     * @throws Failed why the scan didn't start, as words that follow "the scan of SERVICE"
+     */
+    InputStream open(Duration startTimeout) throws IOException;
+
+    /**
+     * After the end-of-stream marker: how the scan ended.
+     *
+     * @return what the worker did with the push-down, or null
+     * @throws Failed when the scan isn't whole: a limit, a failure, no end
+     */
+    End end(InputStream in) throws IOException;
+
+    /** Stops the scan, from any thread. */
+    void cancel();
+  }
+
+  /** How a scan ended: the rows its source says it sent, and what it did with the push-down. */
+  public record End(long rows, String pushDown) {
+  }
+
+  /** Why a scan failed, as words that follow "the scan of SERVICE". */
+  public static final class Failed extends IOException {
+    public Failed(String why) {
+      super(why);
+    }
+  }
+
+  /** Tray's rows call. */
+  static final class TrayFeed implements Feed {
+    private final CompletableFuture<HttpResponse<InputStream>> answer;
+    private volatile InputStream body;
+
+    TrayFeed(CompletableFuture<HttpResponse<InputStream>> answer) {
+      this.answer = answer;
+    }
+
+    @Override
+    public InputStream open(Duration startTimeout) throws IOException {
+      HttpResponse<InputStream> r;
+      try {
+        r = answer.get(startTimeout.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new Failed("was interrupted");
+      } catch (TimeoutException e) {
+        answer.cancel(true);
+        throw new Failed("did not start within " + startTimeout.toSeconds() + " s");
+      } catch (ExecutionException | java.util.concurrent.CancellationException e) {
+        throw new Failed("could not reach Tray: " + e.getCause());
+      }
+      body = r.body();
+      if (r.statusCode() != 200) {
+        String why = refusal(r);
+        cancel();
+        throw new Failed(why);
+      }
+      if (!r.headers().firstValue("Content-Type").orElse("").startsWith(ARROW_STREAM)) {
+        cancel();
+        throw new Failed("got an answer from Tray that isn't Arrow; is Tray older than CWDI-492?");
+      }
+      return new BufferedInputStream(body, 64 * 1024);
+    }
+
+    @Override
+    public End end(InputStream in) throws IOException {
+      JsonNode end;
+      try {
+        end = JSON.readTree(line(in));
+      } catch (IOException | RuntimeException e) {
+        end = null;
+      }
+      if (end == null || !end.path("end").asBoolean(false)) {
+        throw new Failed("ended without Tray's end line");
+      }
+      if (end.hasNonNull("error")) {
+        throw new Failed("failed on Tray: " + end.path("error").asText());
+      }
+      return new End(end.path("rows").asLong(-1), end.path("pushDown").isTextual() ? end.path("pushDown").asText() : null);
+    }
+
+    @Override
+    public void cancel() {
+      answer.cancel(true);
+      InputStream b = body;
+      if (b != null) {
+        try {
+          b.close(); // aborts the call: Tray sees the caller go and the worker stops the pipeline
+        } catch (IOException ignored) {
+          // already gone
+        }
+      }
+    }
   }
 
   /** The body of the rows call. */
@@ -124,6 +232,24 @@ public final class TrayServiceSources implements ServiceSources {
     source.put("type", settings.sourceType());
     source.put("path", d.pipeline().path());
     if (settings.repository() != null) source.put("repository", settings.repository());
+    Map<String, Object> b = new LinkedHashMap<>();
+    b.put("source", source);
+    b.put("step", d.step());
+    b.put("parameters", plan.parameterValues());
+    b.put("maxRows", settings.maxRows());
+    b.put("maxBytes", settings.maxBytes());
+    b.put("maxSeconds", settings.maxSeconds());
+    b.put("format", "arrow");
+    b.put("scan", scan(d, request, plan, user));
+    return b;
+  }
+
+  /**
+   * The {@code scan} object of a rows call: the service, its project and pinned version, who it is for, the columns
+   * and the worker's push-down.
+   */
+  public static Map<String, Object> scan(ServiceDefinition d, ScanRequest request, WorkerPushDown.Plan plan,
+                                         String user) {
     Map<String, Object> scan = new LinkedHashMap<>();
     scan.put("service", d.qualifiedName());
     scan.put("project", d.project());
@@ -146,16 +272,7 @@ public final class TrayServiceSources implements ServiceSources {
     scan.put("columns", columns);
     scan.put("pushDown", plan.read() == null ? null : pushDown(plan.read()));
     scan.put("limit", request.limit());
-    Map<String, Object> b = new LinkedHashMap<>();
-    b.put("source", source);
-    b.put("step", d.step());
-    b.put("parameters", plan.parameterValues());
-    b.put("maxRows", settings.maxRows());
-    b.put("maxBytes", settings.maxBytes());
-    b.put("maxSeconds", settings.maxSeconds());
-    b.put("format", "arrow");
-    b.put("scan", scan);
-    return b;
+    return scan;
   }
 
   /** The worker's part of the plan, as JSON: AND and OR hold their terms in {@code terms}. */
@@ -199,17 +316,15 @@ public final class TrayServiceSources implements ServiceSources {
   /** One scan: the reader waits for Tray's answer on its first batch. */
   static final class TrayScan implements ServiceScan {
     private final String service;
-    private final CompletableFuture<HttpResponse<InputStream>> answer;
+    private final Feed feed;
     private final Duration startTimeout;
     private final Stats stats = new Stats();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final Reader reader;
-    private volatile InputStream body;
 
-    TrayScan(String service, Schema expected, CompletableFuture<HttpResponse<InputStream>> answer,
-             BufferAllocator allocator, Duration startTimeout) {
+    TrayScan(String service, Schema expected, Feed feed, BufferAllocator allocator, Duration startTimeout) {
       this.service = service;
-      this.answer = answer;
+      this.feed = feed;
       this.startTimeout = startTimeout == null ? Duration.ofMinutes(2) : startTimeout;
       this.reader = new Reader(allocator, expected);
     }
@@ -223,8 +338,7 @@ public final class TrayServiceSources implements ServiceSources {
     public void cancel() {
       if (cancelled.compareAndSet(false, true)) {
         stats.cancelledAtNanos = System.nanoTime();
-        answer.cancel(true);
-        closeBody();
+        feed.cancel();
       }
     }
 
@@ -241,18 +355,7 @@ public final class TrayServiceSources implements ServiceSources {
       } catch (IOException ignored) {
         // closing; nothing to report
       }
-      closeBody();
-    }
-
-    private void closeBody() {
-      InputStream b = body;
-      if (b != null) {
-        try {
-          b.close(); // aborts the call: Tray sees the caller go and the worker stops the pipeline
-        } catch (IOException ignored) {
-          // already gone
-        }
-      }
+      feed.cancel();
     }
 
     private IOException failed(String why) {
@@ -262,7 +365,7 @@ public final class TrayServiceSources implements ServiceSources {
 
     final class Reader extends ArrowReader {
       private final Schema expected;
-      private BufferedInputStream in;
+      private InputStream in;
       private ArrowStreamReader stream;
 
       Reader(BufferAllocator allocator, Schema expected) {
@@ -318,33 +421,15 @@ public final class TrayServiceSources implements ServiceSources {
       }
 
       private void start() throws IOException {
-        HttpResponse<InputStream> r;
         try {
-          r = answer.get(startTimeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          throw failed("was interrupted");
-        } catch (TimeoutException e) {
-          answer.cancel(true);
-          throw failed("did not start within " + startTimeout.toSeconds() + " s");
-        } catch (ExecutionException | java.util.concurrent.CancellationException e) {
-          throw cancelled.get() ? failed("was cancelled") : failed("could not reach Tray: " + e.getCause());
+          in = feed.open(startTimeout);
+        } catch (Failed e) {
+          throw cancelled.get() ? failed("was cancelled") : failed(e.getMessage());
         }
-        body = r.body();
         if (cancelled.get()) {
-          closeBody();
+          feed.cancel();
           throw failed("was cancelled");
         }
-        if (r.statusCode() != 200) {
-          String why = refusal(r);
-          closeBody();
-          throw failed(why);
-        }
-        if (!r.headers().firstValue("Content-Type").orElse("").startsWith(ARROW_STREAM)) {
-          closeBody();
-          throw failed("got an answer from Tray that isn't Arrow; is Tray older than CWDI-492?");
-        }
-        in = new BufferedInputStream(body, 64 * 1024);
         stream = new ArrowStreamReader(in, allocator);
         Schema got;
         try {
@@ -360,23 +445,18 @@ public final class TrayServiceSources implements ServiceSources {
 
       /** After the end-of-stream marker: Tray's end line says whether the scan is whole. */
       private void end() throws IOException {
-        JsonNode end;
+        End end;
         try {
-          end = JSON.readTree(line(in));
+          end = feed.end(in);
+        } catch (Failed e) {
+          throw failed(e.getMessage());
         } catch (IOException | RuntimeException e) {
-          end = null;
+          throw failed("ended without its end line");
         }
-        if (end == null || !end.path("end").asBoolean(false)) {
-          throw failed("ended without Tray's end line");
+        if (end.rows() != stats.rowsReturned.get()) {
+          throw failed("returned " + stats.rowsReturned.get() + " rows, but its source says it sent " + end.rows());
         }
-        if (end.hasNonNull("error")) {
-          throw failed("failed on Tray: " + end.path("error").asText());
-        }
-        if (end.path("rows").asLong(-1) != stats.rowsReturned.get()) {
-          throw failed("returned " + stats.rowsReturned.get() + " rows, but Tray says it sent "
-              + end.path("rows").asLong(-1));
-        }
-        pushDown = end.path("pushDown").isTextual() ? end.path("pushDown").asText() : null;
+        pushDown = end.pushDown();
         stats.finished = true;
       }
 
@@ -393,7 +473,7 @@ public final class TrayServiceSources implements ServiceSources {
           if (stream != null) stream.close();
         } finally {
           if (!stats.finished && stats.stoppedAtNanos == 0) stats.stoppedAtNanos = System.nanoTime();
-          closeBody();
+          feed.cancel();
         }
       }
     }

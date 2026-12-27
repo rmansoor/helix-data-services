@@ -99,7 +99,8 @@ final class DataServicesRuntime implements AutoCloseable {
     LOG.log(Level.INFO, "Helix Data Services: Flight SQL listening on {0}:{1} (TLS), {2} service(s) in {3} "
         + "project(s), scans {4}", new Object[] {settings.host(), String.valueOf(flight.port()),
         catalog.list(null, null, e -> true).size(), catalog.projects().names().size(),
-        settings.tray() == null ? "NOT CONFIGURED (set tray.url and tray.token)" : "on Tray " + settings.tray()});
+        ("auto".equals(settings.scanSource()) ? "as server runs when offered, else " : "")
+            + (settings.tray() == null ? "none (tray.url not set)" : "on Tray " + settings.tray())});
   }
 
   int port() {
@@ -123,11 +124,28 @@ final class DataServicesRuntime implements AutoCloseable {
   }
 
   static ServiceSources sources(PluginSettings s) {
+    ServiceSources tray = traySources(s);
+    if (!"auto".equals(s.scanSource())) {
+      return tray;
+    }
+    try {
+      // CWDI-513: runs of this server when Studio Pipelines offers them; looked up for every scan
+      return new ServerRunSources(ServerRunSources::offered, tray, s.scanMaxRows(), s.scanMaxBytes(),
+          s.scanMaxSeconds(), s.scanStartTimeout());
+    } catch (LinkageError e) {
+      LOG.log(Level.INFO, "Data services: this server''s helix-plugin-core has no scans as server runs ({0}); "
+          + "scans go to tray.url", e.toString());
+      return tray;
+    }
+  }
+
+  /** Scans straight to Tray ({@code tray.url}), or none when it isn't set. */
+  static ServiceSources traySources(PluginSettings s) {
     if (s.tray() == null) {
       return (service, request, allocator) -> {
         throw new EngineException("HDS-SCAN-UNAVAILABLE", "service " + service.definition().qualifiedName()
-            + " can't be read: Tray is not configured for data services (tray.url and tray.token in "
-            + PluginSettings.FILE + ")");
+            + " can't be read: this server offers no scans as server runs (Studio Pipelines with runs on workers), "
+            + "and Tray is not configured for data services (tray.url and tray.token in " + PluginSettings.FILE + ")");
       };
     }
     String token = s.trayToken();
