@@ -5,6 +5,18 @@
      Calcite and DuckDB copies can't clash with the web application's. -->
 <plugin title="Helix Data Services" loader="OVERRIDING" name="helix-data-services">
   <lifecycle-listener class="com.crosswalkdata.helix.dataservices.server.DataServicesLifecycle"/>
+  <static-paths>
+    <static-path url="/helix-data-services/resources" localFolder="resources"/>
+  </static-paths>
+  <!-- The Helix console's account menu gets "Connect with SQL tools" (CWDI-515): the connect page, in a new tab. The
+       console shows it only when a GET of the access address answers 2xx, which /connection does only for users with
+       "Query data services" (or "Administer data services"); without the plugin there is no entry. -->
+  <overlays>
+    <overlay id="helix.console.helix-data-services" resourcebundle="content/helix-data-services/resources/messages">
+      <user-link label="${console.connect}" url="plugin/helix-data-services/api/v1/connect"
+                 access="plugin/helix-data-services/api/v1/connection"/>
+    </overlay>
+  </overlays>
   <!-- Service definitions (.hds) live next to their pipelines. The plugin writes them itself (publishing, CWDI-499);
        registering the type lets the manifest's guards hide them from users without "Query data services" and let
        only "Manage data services" change them. They have no viewer: they are opened from the pipeline. -->
