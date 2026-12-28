@@ -301,6 +301,7 @@ public final class TrayServiceSources implements ServiceSources {
     for (ScanRequest.PushedFilter f : read.filters()) filters.add(filter(f));
     p.put("filters", filters);
     p.put("limit", read.limit());
+    if (read.stopAfter() != null) p.put("stopAfter", read.stopAfter()); // a worker without CWDI-511 ignores it
     Map<String, String> types = new LinkedHashMap<>();
     if (read.fieldTypes() != null) read.fieldTypes().forEach((k, v) -> types.put(k, v.name().name()));
     p.put("fieldTypes", types);

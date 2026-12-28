@@ -337,6 +337,18 @@ class TrayServiceSourcesTest {
         + "\"values\":[1,null,2.50]}]}],\"limit\":10,\"fieldTypes\":{\"day\":\"DATE\"}}", p);
   }
 
+  @Test
+  void stopAfterGoesOnlyWhenSet() throws Exception {
+    WorkerPushDown.SourceRead with = new WorkerPushDown.SourceRead("orders_in", StepKind.TABLE_INPUT, List.of("id"),
+        List.of(new ScanRequest.PushedFilter("region", ScanRequest.Op.EQ, List.of("eu"))), null, Map.of(), 25L);
+    JsonNode p = JSON.valueToTree(TrayServiceSources.pushDown(with));
+    assertEquals(25, p.get("stopAfter").asInt());
+    assertTrue(p.get("limit").isNull());
+    WorkerPushDown.SourceRead without = new WorkerPushDown.SourceRead("orders_in", StepKind.TABLE_INPUT, List.of("id"),
+        List.of(), 10L, Map.of());
+    assertTrue(!JSON.valueToTree(TrayServiceSources.pushDown(without)).has("stopAfter"), "older workers see no change");
+  }
+
   static List<String> names(JsonNode columns) {
     List<String> out = new ArrayList<>();
     columns.forEach(c -> out.add(c.get("name").asText()));
