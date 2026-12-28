@@ -697,36 +697,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     ServiceCatalog.Entry e = catalog.get(project, service).filter(caller.context().visible())
         .orElseThrow(() -> FlightErrors.error(CallStatus.NOT_FOUND, "HDS-NOT-FOUND", "no service "
             + CallMiddleware.printable(project) + "." + CallMiddleware.printable(service) + " that you may query"));
-    ServiceDefinition d = e.definition();
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("catalog", QueryPlanner.CATALOG);
-    out.put("project", d.project());
-    out.put("name", d.name());
-    out.put("description", d.description());
-    out.put("version", e.stamp());
-    out.put("publishedBy", d.publishedBy());
-    out.put("publishedAt", d.publishedAt() == null ? null : d.publishedAt().toString());
-    List<Map<String, Object>> cols = new ArrayList<>();
-    for (ServiceDefinition.Column c : d.columns()) {
-      Map<String, Object> m = new LinkedHashMap<>();
-      m.put("name", c.name());
-      m.put("type", c.type().sql());
-      m.put("nullable", c.nullable());
-      d.lineage().stream().filter(l -> l.column().equalsIgnoreCase(c.name())).findFirst()
-          .ifPresent(l -> m.put("pushDown", l.transparent() && l.barrier() == null));
-      cols.add(m);
-    }
-    out.put("columns", cols);
-    List<Map<String, Object>> params = new ArrayList<>();
-    for (ServiceDefinition.Parameter p : d.parameters()) {
-      Map<String, Object> m = new LinkedHashMap<>();
-      m.put("name", p.name());
-      m.put("type", p.type().sql());
-      m.put("default", p.defaultValue());
-      params.add(m);
-    }
-    out.put("parameters", params);
-    out.put("cache", d.cache());
+    Map<String, Object> out = com.crosswalkdata.helix.dataservices.engine.ServiceDescriptions.describe(e);
     try {
       return JSON.writeValueAsBytes(out);
     } catch (java.io.IOException ex) {

@@ -1,0 +1,270 @@
+openapi: 3.1.0
+info:
+  title: Helix Data Services query API
+  version: 1.0.0
+  summary: SQL over published data services, as the signed-in user.
+  description: |
+    The REST face of Helix Data Services (CWDI-496, design 6.4). The same engine, rules and audit as the Flight SQL
+    endpoint and the JDBC driver:
+
+    - every call needs the "Query data services" permission (`dataservices.query`), else 403;
+    - every query runs as the signed-in user, over the services they may read, and each pipeline scan runs as them;
+    - only published services are tables; no field names a pipeline, a file or a path;
+    - each query is one `data-service-query` audit line and one history entry, with the plan without values and the
+      SQL only as a hash; no row is ever logged.
+
+    Sign in as for any server REST call (session cookie, or Basic over HTTPS). State-changing calls (`POST`) need the
+    server's CSRF token in a browser session (`GET /api/csrf/token`).
+
+    Errors that happen before a result starts are problem details (RFC 9457). A result that has started can still
+    fail; each format says so in its own way (see `POST /query`) and the query history always has the outcome.
+servers:
+  - url: /pentaho/plugin/helix-data-services/api/v1
+paths:
+  /query:
+    post:
+      operationId: query
+      summary: Run SQL and stream the result
+      description: |
+        The format follows `Accept` (the first of its types we offer; NDJSON for none or `*/*`):
+
+        - `application/x-ndjson` (default): the first line is `{"queryId", "columns": [{name, type, nullable}]}`,
+          then one JSON array per row, and the last line is `{"end": true, "queryId", "rows", "millis"}` or, when the
+          query failed midway, `{"error": {"code", "message"}, "queryId", "rows", "millis"}`. A result without either
+          last line was cut off.
+        - `text/csv`: RFC 4180, a header row, `\r\n` line ends, NULL as an empty field. How it ended is in the
+          `Helix-Query-Status` trailer (`end; rows=…; queryId=…` or `error; code=…; rows=…; queryId=…`) and in the
+          history. Clients that can't read trailers should use NDJSON or Arrow when a short result matters.
+        - `application/vnd.apache.arrow.stream`: the Arrow IPC stream. A failure midway breaks the stream off
+          before its end-of-stream marker, so a reader reports an error instead of a short result.
+
+        Values in NDJSON: numbers as JSON numbers (DECIMAL exactly; NaN and infinities as strings), DATE, TIME and
+        TIMESTAMP as ISO-8601 text (TIMESTAMPTZ in UTC with `Z`), VARBINARY as base64, BOOLEAN as true/false.
+
+        The query id comes in the `Helix-Query-Id` header, for `POST /query/{id}/cancel`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QueryRequest' }
+            examples:
+              typed:
+                value:
+                  sql: SELECT region, SUM(amount) AS total FROM sales WHERE order_date >= ? GROUP BY region
+                  parameters: [{ type: DATE, value: '2026-01-01' }]
+                  maxRows: 1000
+                  project: main
+      responses:
+        '200':
+          description: The result, streamed.
+          headers:
+            Helix-Query-Id:
+              schema: { type: integer, format: int64 }
+              description: The query's id, for cancel and the history.
+            Trailer:
+              schema: { type: string, const: Helix-Query-Status }
+              description: For CSV and NDJSON, when the server can send trailers.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+              example: |
+                {"queryId":42,"columns":[{"name":"region","type":"VARCHAR","nullable":true},{"name":"total","type":"DECIMAL(18,2)","nullable":true}]}
+                ["East",1250.50]
+                ["West",980.00]
+                {"end":true,"queryId":42,"rows":2,"millis":118}
+            text/csv:
+              schema: { type: string }
+            application/vnd.apache.arrow.stream:
+              schema: { type: string, contentMediaType: application/vnd.apache.arrow.stream }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '406': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Busy' }
+        '504': { $ref: '#/components/responses/Problem' }
+  /query/{id}/cancel:
+    post:
+      operationId: cancel
+      summary: Cancel a running query
+      description: |
+        Your own query; with "Manage data services", anyone's. Audited as `data-service-cancel`. The cancelled query's
+        result ends with `HDS-CANCELLED` in its own format. 404 when there is no such running query or it isn't yours.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { cancelled: { type: integer, format: int64 } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /explain:
+    post:
+      operationId: explain
+      summary: The plan of a query, without running it
+      description: |
+        A POST, not `GET ?sql=`: SQL in a URL would land in access logs and browser history. Same body as `/query`;
+        parameters are not needed. Includes what each scan pushes down to its pipeline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QueryRequest' }
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plan]
+                properties: { plan: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /services:
+    get:
+      operationId: listServices
+      summary: The services you may query
+      responses:
+        '200':
+          description: Each with its columns, parameters and annotations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [services]
+                properties:
+                  services:
+                    type: array
+                    items: { $ref: '#/components/schemas/Service' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /services/{project}/{name}:
+    get:
+      operationId: describeService
+      summary: One service
+      description: 404 also when the service exists but you may not query it.
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The service.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Service' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/Problem' }
+components:
+  schemas:
+    QueryRequest:
+      type: object
+      required: [sql]
+      additionalProperties: false
+      properties:
+        sql:
+          type: string
+          description: One SELECT (or EXPLAIN PLAN FOR) with positional `?` markers. Names resolve in `project`.
+        parameters:
+          type: array
+          description: One per `?`, in order.
+          items: { $ref: '#/components/schemas/Parameter' }
+        maxRows:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+          description: At most this many rows (0 = no limit beyond the server's own), like JDBC setMaxRows.
+        project:
+          type: string
+          description: The project for names without one; `main` by default.
+    Parameter:
+      description: A typed value, or a bare JSON value (string, integer as BIGINT, decimal number as DECIMAL, boolean, null).
+      oneOf:
+        - type: object
+          required: [type, value]
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              enum: [VARCHAR, BIGINT, INTEGER, SMALLINT, DOUBLE, DECIMAL, BOOLEAN, DATE, TIME, TIMESTAMP, TIMESTAMPTZ,
+                     VARBINARY]
+              description: DECIMAL may carry precision and scale, e.g. DECIMAL(10,2).
+            value:
+              description: The value; dates and times in ISO-8601, VARBINARY in base64, null for NULL.
+        - type: [string, number, boolean, 'null']
+    Column:
+      type: object
+      required: [name, type, nullable]
+      properties:
+        name: { type: string }
+        type: { type: string, description: 'SQL type, e.g. VARCHAR, BIGINT, DECIMAL(18,2), DATE, TIMESTAMP' }
+        nullable: { type: boolean }
+        pushDown:
+          type: boolean
+          description: Whether filters on this column can reach the pipeline's source.
+    Service:
+      type: object
+      required: [catalog, project, name, version, columns, parameters]
+      properties:
+        catalog: { type: string }
+        project: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        version: { type: string, description: The pinned version of the service and its pipeline. }
+        publishedBy: { type: [string, 'null'] }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/Column' }
+        parameters:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              type: { type: string }
+              default: { type: [string, 'null'] }
+        cache: { type: [object, 'null'], description: The service's result cache settings. }
+    Problem:
+      type: object
+      description: RFC 9457 problem details, with the Helix error code.
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri, example: 'urn:helix:data-services:HDS-SQL-VALIDATE' }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: |
+            HDS-REQUEST (the request itself), HDS-SQL-* (parse, validate, parameters), HDS-STALE, HDS-OPTION: 400;
+            HDS-PERMISSION: 403; HDS-NOT-FOUND, HDS-STATEMENT: 404; HDS-CANCELLED, HDS-OFF: 409;
+            HDS-ROW-LIMIT: 422; HDS-BUSY, HDS-RESOURCES: 503 with Retry-After; HDS-TIMEOUT: 504; others 500.
+        detail: { type: string, description: Never holds parameter values. }
+  responses:
+    Problem:
+      description: Problem details.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    BadRequest:
+      description: The request or its SQL is wrong.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Needs the "Query data services" permission.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Busy:
+      description: The server is at its limit; try again after Retry-After seconds.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }

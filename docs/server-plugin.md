@@ -82,6 +82,7 @@ Each line goes to the server's audit trail (the Audit page) and to the `data-ser
 | `data-service-access` | a sign-in to the SQL endpoint refused for want of Query data services | `data services` | the client address |
 | `data-service-publish` | a service appears or its definition changes, by any route | the service and version | the pipeline, step and definition file |
 | `data-service-unpublish` | a service goes away (unpublished, its file deleted, or its pipeline or step gone) | the service and version | the definition file |
+| `data-service-cancel` | a query cancelled over REST or from the Administration page | the query's services | who cancelled whose query |
 | `data-service-cache-clear` | an administrator or a service's publisher clears the result cache | the service, or `all services` | entries and bytes dropped |
 
 A query line never holds values or the SQL text: the hash finds the same query again. `ok` is a query that ran,
@@ -117,6 +118,33 @@ whole query over what the scan returns.
 
 The SQL endpoint checks the user name and password with the server's own sign-in rules (lockouts, LDAP or whatever
 the server uses), or a Helix API token (`hlx_...`) as the password or `token` property. Passwords are never logged.
+
+## REST query API
+
+`/pentaho/plugin/helix-data-services/api/v1`, contract in [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1).
+The same engine, rules and audit as Flight SQL: Query data services on every call; the query runs as the signed-in
+user over the services they may read and each scan runs as them; one `data-service-query` line and one history entry
+per query, with the SQL only as a hash; no row is logged.
+
+| Call | Does |
+|---|---|
+| `POST /query` | `{"sql", "parameters": [{"type": "DATE", "value": "2026-01-01"}], "maxRows", "project"}`; positional `?`; the result by `Accept` |
+| `POST /explain` | the plan, same body; a POST so the SQL stays out of URLs and access logs |
+| `POST /query/{id}/cancel` | your own query (Manage data services: anyone's); audited as `data-service-cancel` |
+| `GET /services`, `GET /services/{project}/{name}` | the services you may query, with columns, parameters and annotations |
+
+Formats: `application/x-ndjson` (default; first line the columns, one array per row, last line
+`{"end": true, …}` or `{"error": {"code", "message"}, …}`), `text/csv` (outcome in the `Helix-Query-Status` trailer
+and the history) and `application/vnd.apache.arrow.stream` (broken off without its end marker on a failure). The query
+id is in the `Helix-Query-Id` header. Errors before the result starts are `application/problem+json` with the Helix
+code (`HDS-SQL-*` 400, `HDS-PERMISSION` 403, `HDS-BUSY` 503 with `Retry-After`, `HDS-TIMEOUT` 504, …). Unknown
+request fields are refused.
+
+```
+curl -u ann -H 'Accept: text/csv' -H 'Content-Type: application/json' \
+  -d '{"sql":"SELECT region, SUM(amount) FROM sales WHERE order_date >= ? GROUP BY region","parameters":[{"type":"DATE","value":"2026-01-01"}]}' \
+  https://helix.example.com/pentaho/plugin/helix-data-services/api/v1/query
+```
 
 ## The driver download
 

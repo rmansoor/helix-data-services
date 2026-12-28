@@ -119,6 +119,12 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- the OpenAPI contract test reads api/openapi.yaml -->
+      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-yaml</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.crosswalkdata.helix</groupId>
       <artifactId>helix-data-services-flight</artifactId>
       <version>${project.version}</version>
