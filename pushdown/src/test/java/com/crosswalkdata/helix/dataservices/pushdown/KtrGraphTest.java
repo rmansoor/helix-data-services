@@ -96,6 +96,19 @@ class KtrGraphTest {
   }
 
   @Test
+  void aConnectorInputIsAPushDownSource() throws IOException {
+    String xml = "<transformation><order>" + hop("Read", "Out", true) + hop("Feed", "Lookup", true) + "</order>"
+        + step("Read", "HelixConnectorInput", "") + step("Out", "Dummy", "")
+        + step("Feed", "RowGenerator", "") + step("Lookup", "HelixConnectorInput", "") + "</transformation>";
+    PipelineGraph g = KtrGraph.read(xml.getBytes(StandardCharsets.UTF_8), Map.of("Read", List.of("id", "region")));
+    assertEquals(StepKind.CONNECTOR_INPUT, g.step("Read").kind());
+    assertEquals(StepKind.OTHER, g.step("Lookup").kind(), "a connector read fed by rows is not a source");
+    LineageAnalyzer.Result r = LineageAnalyzer.analyse(g, "Out", List.of("id", "region"));
+    assertTrue(r.lineage().get(0).transparent());
+    assertEquals("CONNECTOR_INPUT", r.sources().get(0).kind());
+  }
+
+  @Test
   void selectValuesMetadataChangesAndRemovalsAreNotSourceValues() throws IOException {
     String xml = "<transformation><order>" + hop("Q", "S", true) + hop("S", "Out", true) + "</order>"
         + step("Q", "TableInput", "")
