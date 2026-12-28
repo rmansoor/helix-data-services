@@ -10,9 +10,18 @@ import java.util.List;
  */
 public interface QueryHistory {
 
-  /** One scan of a query. */
+  /**
+   * One scan of a query.
+   *
+   * @param version the pipeline version the service is pinned to (CWDI-498: the audit names services and versions)
+   */
   record Scan(String service, long rowsRead, boolean finished, String pushDown, List<String> notPushed, Long limit,
-              int filtersPushed) {}
+              int filtersPushed, String version) {
+    public Scan(String service, long rowsRead, boolean finished, String pushDown, List<String> notPushed, Long limit,
+                int filtersPushed) {
+      this(service, rowsRead, finished, pushDown, notPushed, limit, filtersPushed, null);
+    }
+  }
 
   /**
    * One query.
@@ -28,11 +37,19 @@ public interface QueryHistory {
    * @param plan        the plan as EXPLAIN shows it (SQL as planned, scans, what was and wasn't pushed down)
    * @param spillBytes  the most the executor spilled to disk
    * @param scans       each scan
+   * @param bytes       Arrow bytes sent to the client
+   * @param sqlHash     {@code sha256:} and the hex SHA-256 of the client's SQL text, so the same query can be found
+   *                    again without keeping its values (CWDI-498)
    */
   record Entry(long queryId, String user, Instant started, long queueMillis, long millis, long rows, String outcome,
-               String message, String plan, long spillBytes, List<Scan> scans) {
+               String message, String plan, long spillBytes, List<Scan> scans, long bytes, String sqlHash) {
     public Entry {
       scans = scans == null ? List.of() : List.copyOf(scans);
+    }
+
+    public Entry(long queryId, String user, Instant started, long queueMillis, long millis, long rows, String outcome,
+                 String message, String plan, long spillBytes, List<Scan> scans) {
+      this(queryId, user, started, queueMillis, millis, rows, outcome, message, plan, spillBytes, scans, 0, null);
     }
   }
 

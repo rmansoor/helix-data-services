@@ -43,6 +43,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 /** The real {@link HelixServer}: the Helix (Pentaho platform) APIs the plugin uses, in one place. */
 final class PentahoHelixServer implements HelixServer {
 
+  /** The audit logger area {@code data-services} (design section 10), next to the server's audit trail. */
+  private static final java.util.logging.Logger AUDIT = java.util.logging.Logger.getLogger("data-services");
+
   static final String PLUGIN_ID = "helix-data-services";
   /** Where helix-sso keeps API tokens, and the folder holding its seal key. */
   static final String TOKENS = "/etc/helix-sso/tokens";
@@ -72,10 +75,42 @@ final class PentahoHelixServer implements HelixServer {
     return SecurityHelper.getInstance().runAsUser(user, work);
   }
 
+  /**
+   * The plugin's permissions are declared in its manifest ({@code helix-plugin.json}); the server registers them as
+   * authorization actions and enforces the manifest's guards (CWBA-1112). Here the plugin asks for itself, through
+   * helix-plugin-core's {@code PermissionService} when the server offers one, else through the server's authorization
+   * policy, which knows the same registered permissions. Either way a permission no installed plugin declares is never
+   * held, and an error means "not held".
+   */
   @Override
   public boolean isAllowed(String permission) {
-    IAuthorizationPolicy policy = PentahoSystem.get(IAuthorizationPolicy.class);
-    return policy != null && policy.isAllowed(permission);
+    try {
+      com.crosswalkdata.helix.permissions.PermissionService service =
+          PentahoSystem.get(com.crosswalkdata.helix.permissions.PermissionService.class);
+      if (service != null) return service.isAllowed(permission);
+    } catch (RuntimeException | LinkageError e) {
+      // a server without plugin-declared permissions: ask the policy below
+    }
+    try {
+      IAuthorizationPolicy policy = PentahoSystem.get(IAuthorizationPolicy.class);
+      return policy != null && policy.isAllowed(permission);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  @Override
+  public void audit(String type, AuditOutcome outcome, String actor, String target, String detail) {
+    try {
+      org.pentaho.platform.api.audit.IAuditLog log = PentahoSystem.get(org.pentaho.platform.api.audit.IAuditLog.class);
+      org.pentaho.platform.api.audit.AuditEvent event = org.pentaho.platform.api.audit.AuditEvent.of(type)
+          .outcome(org.pentaho.platform.api.audit.AuditEvent.Outcome.valueOf(outcome.name()))
+          .actor(actor).target(target).detail(detail).build();
+      if (log != null) log.record(event);
+      AUDIT.info(event.toString());
+    } catch (RuntimeException | LinkageError e) {
+      AUDIT.warning("an audit line was dropped: " + e);
+    }
   }
 
   @Override

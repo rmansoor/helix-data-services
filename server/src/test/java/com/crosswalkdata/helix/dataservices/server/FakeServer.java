@@ -38,6 +38,14 @@ final class FakeServer implements HelixServer {
     return current.get();
   }
 
+  /** Every audit line, as "type outcome actor | target | detail". */
+  final java.util.List<String> audits = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+  @Override
+  public void audit(String type, AuditOutcome outcome, String actor, String target, String detail) {
+    audits.add(type + " " + outcome + " " + actor + " | " + target + " | " + detail);
+  }
+
   @Override
   public Path pluginFolder() {
     return folder;

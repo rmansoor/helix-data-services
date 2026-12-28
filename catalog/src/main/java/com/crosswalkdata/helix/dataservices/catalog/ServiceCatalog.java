@@ -28,6 +28,21 @@ public final class ServiceCatalog {
   /** One published service: where its file is, the file's stamp, and the definition. */
   public record Entry(String path, String stamp, ServiceDefinition definition) {}
 
+  /** What changed in the catalog: a service appeared, changed or went away (CWDI-498 audits these). */
+  public enum Change { PUBLISHED, REPUBLISHED, UNPUBLISHED }
+
+  /** Told of each service that changed, after the index is swapped. Must not throw. */
+  public interface ChangeListener {
+    void changed(Change change, Entry entry);
+  }
+
+  private volatile ChangeListener listener;
+
+  /** Sets who is told of changes; null for nobody. The listener is not told of what {@code build} reads. */
+  public void onChange(ChangeListener l) {
+    this.listener = l;
+  }
+
   private record Index(Map<String, Map<String, Entry>> byProject, Map<String, Entry> byPath) {
     static final Index EMPTY = new Index(Map.of(), Map.of());
   }
@@ -180,8 +195,25 @@ public final class ServiceCatalog {
       kept.put(e.path(), e);
     }
     byProject.replaceAll((k, v) -> Map.copyOf(v));
+    Map<String, Entry> before = index.byPath();
     index = new Index(Map.copyOf(byProject), Map.copyOf(kept));
     version.incrementAndGet();
+    tell(before, kept);
+  }
+
+  private void tell(Map<String, Entry> before, Map<String, Entry> after) {
+    ChangeListener l = listener;
+    if (l == null) return;
+    try {
+      for (Entry e : after.values()) {
+        Entry old = before.get(e.path());
+        if (old == null) l.changed(Change.PUBLISHED, e);
+        else if (!old.stamp().equals(e.stamp())) l.changed(Change.REPUBLISHED, e);
+      }
+      for (Entry e : before.values()) if (!after.containsKey(e.path())) l.changed(Change.UNPUBLISHED, e);
+    } catch (RuntimeException ignored) {
+      // a listener never breaks the catalog
+    }
   }
 
   private Map<String, Entry> pathsCopy() {

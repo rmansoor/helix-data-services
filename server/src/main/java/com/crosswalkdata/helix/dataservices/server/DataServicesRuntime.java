@@ -74,6 +74,7 @@ final class DataServicesRuntime implements AutoCloseable {
     catalog = new ServiceCatalog(new RepositoryDefinitionStore(server.repository(), server),
         new ProjectList(settings.projects()));
     catalog.build(snapshot());
+    catalog.onChange(new PublishAudit(server)); // after the start-up build: only changes from now on are audited
     catalog.writeSnapshot(snapshot());
     if (!catalog.problems().isEmpty()) {
       LOG.log(Level.WARNING, "Data services catalog: {0}", String.join("; ", catalog.problems()));
@@ -85,8 +86,8 @@ final class DataServicesRuntime implements AutoCloseable {
         .withSlots(settings.slots()).withMemory(settings.memoryLimit(), settings.maxTempSize())
         .withThreads(settings.threads()).withTimeouts(settings.statementTimeout(), settings.queueTimeout())
         .withAdmission(settings.maxPerUser(), settings.maxPerService()));
-    engine.history(new com.crosswalkdata.helix.dataservices.engine.FileQueryHistory(work.resolve("history"),
-        settings.historyDays(), Clock.systemUTC()));
+    engine.history(new QueryAudit(new com.crosswalkdata.helix.dataservices.engine.FileQueryHistory(
+        work.resolve("history"), settings.historyDays(), Clock.systemUTC()), server));
     HelixFlightServer started = null;
     try {
       started = new HelixFlightServer(engine, catalog, new PlatformSignIn(server, access),

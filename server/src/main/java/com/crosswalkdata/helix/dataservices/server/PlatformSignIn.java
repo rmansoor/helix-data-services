@@ -21,6 +21,9 @@ import java.util.logging.Logger;
  */
 final class PlatformSignIn implements SignIn {
 
+  /** A sign-in to the SQL endpoint the plugin refused (CWDI-498). */
+  static final String ACCESS = "data-service-access";
+
   private static final Logger LOG = Logger.getLogger(PlatformSignIn.class.getName());
 
   private final HelixServer server;
@@ -56,6 +59,8 @@ final class PlatformSignIn implements SignIn {
     if (!access.mayQuery(s.user())) {
       LOG.log(Level.WARNING, "Data services sign-in refused for ''{0}'' from {1}: no \"Query data services\" "
           + "permission", new Object[] {s.user(), address});
+      server.audit(ACCESS, HelixServer.AuditOutcome.REFUSED, s.user(), "data services",
+          "sign-in from " + address + " refused: no Query data services permission");
       return Optional.empty();
     }
     return Optional.of(new Caller(s.user(), access.context(s.user())));

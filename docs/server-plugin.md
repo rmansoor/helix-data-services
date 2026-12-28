@@ -49,10 +49,44 @@ safe defaults; see the comments in the file.
 | Permission | Default roles | Gives |
 |---|---|---|
 | Query data services (`dataservices.query`) | Administrator, Power User, Business Analyst | Signing in to the SQL endpoint; the driver download and connect page |
-| Manage data services (`dataservices.admin`) | Administrator | Publishing and removing services (CWDI-499) |
+| Manage data services (`dataservices.admin`) | Administrator | Changing definition files, and reading the query history |
 
-Default roles are given on the first install only. A user sees a service only when they may also read its definition
-file (`.hds`) in the repository; a token limited to other uses (scoped API token) can't sign in.
+Both are declared in the plugin's manifest (`helix-plugin.json`), with their labels in five languages, their default
+roles and what each guards (CWBA-1112). The server registers them from there, lists them on the Roles screen under
+Helix Data Services, and enforces the guards itself:
+
+- `.hds` files: seeing them needs Query data services; changing them also needs Manage data services.
+- `/plugin/helix-data-services/api`: Query data services; `…/api/v1/history`: Manage data services.
+
+The plugin's own checks ask for the same ids, through helix-plugin-core's `PermissionService` when the server offers
+it, else the server's authorization policy. Default roles are given on the first install only.
+
+Two checks per query: Query data services, and READ on the service's definition file in the repository. A definition
+file is written next to its pipeline and inherits that folder's sharing, so whoever can read the pipeline's folder can
+query the service until an owner or administrator narrows the file's sharing. A token limited to other uses (scoped
+API token) can't sign in.
+
+Only published services are tables: a query can't name a pipeline, a file or a path. No connection option, SQL
+function or REST field reads or writes server files: unknown connection options are refused (`HDS-OPTION`), the
+planner knows no file functions, and the executor runs with external access, extensions and settings locked, spilling
+only into the plugin's work folder. An author's test of an unpublished draft comes with Studio Pipelines (CWDI-500) and
+is not reachable from Flight SQL, JDBC or REST.
+
+## Audit
+
+Each line goes to the server's audit trail (the Audit page) and to the `data-services` logger:
+
+| Type | When | Target | Detail |
+|---|---|---|---|
+| `data-service-query` | every query, once it ends, including refused and failed ones and those that never got a plan | the services with their pinned pipeline versions | outcome, rows, bytes, time, queue wait, cache, spill, a push-down summary per service and `sql=sha256:…` |
+| `data-service-access` | a sign-in to the SQL endpoint refused for want of Query data services | `data services` | the client address |
+| `data-service-publish` | a service appears or its definition changes, by any route | the service and version | the pipeline, step and definition file |
+| `data-service-unpublish` | a service goes away (unpublished, its file deleted, or its pipeline or step gone) | the service and version | the definition file |
+
+A query line never holds values or the SQL text: the hash finds the same query again. `ok` is a query that ran,
+`refused` one the server said no to (busy, resources, row limit, access), `failed` one that broke. Who changed a
+definition file or its sharing is in the repository's own audit lines. Cache actions are audited when the result cache
+arrives (design 5.5).
 
 ## Signing in
 
@@ -83,6 +117,6 @@ JDBC `setMaxRows` is different: it returns exactly that many rows, as JDBC defin
 
 ## Query history
 
-Each query run over Flight SQL is recorded once it ends, including queries refused at admission or that fail. The record keeps the plan as EXPLAIN shows it, what each scan pushed down and what it didn't, the queue wait and total time, rows sent and read, spill, and the outcome (`OK` or the error code and message). It never keeps rows or values of the query: literals in the plan and the executor SQL, pushed filter values, pipeline parameter values and bound parameters all show as `?` (so `WHERE ssn = '123-45-6789'` is kept as `WHERE ssn = '?'`), and quoted values in error messages show as `'?'`. The query's own state is dropped when it ends. Records are kept for `history.days` (default 30) in daily files under the plugin's work folder. Administrators ("Administer data services") read them newest first:
+Each query run over Flight SQL is recorded once it ends, including queries refused at admission or that fail. The record keeps the plan as EXPLAIN shows it, what each scan pushed down and what it didn't, the queue wait and total time, rows sent and read, spill, and the outcome (`OK` or the error code and message). It never keeps rows or values of the query: literals in the plan and the executor SQL, pushed filter values, pipeline parameter values and bound parameters all show as `?` (so `WHERE ssn = '123-45-6789'` is kept as `WHERE ssn = '?'`), and quoted values in error messages show as `'?'`. The query's own state is dropped when it ends. Records are kept for `history.days` (default 30) in daily files under the plugin's work folder. Users with "Manage data services" read them newest first:
 
     GET /pentaho/plugin/helix-data-services/api/v1/history?hours=24&user=ann&limit=200

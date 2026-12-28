@@ -292,6 +292,46 @@ class SignInTest {
     }
   }
 
+  /**
+   * CWDI-498: no connection option reads or writes server files. Options that name files, folders, databases or
+   * settings are each refused or ignored, never used, and nothing appears on disk.
+   */
+  @Test
+  void noConnectionOptionTouchesTheFileSystem() throws Exception {
+    java.nio.file.Path outside = java.nio.file.Files.createTempDirectory("hds-options");
+    String o = java.net.URLEncoder.encode(outside.toString(), java.nio.charset.StandardCharsets.UTF_8);
+    List<String> options = List.of("cacheFolder", "logFile", "temp_directory", "tempDirectory", "spillFolder",
+        "database", "catalog", "schema", "attach", "init", "initSql", "extension", "extensionDirectory", "config",
+        "profiling_output", "trustStore", "keyStore", "historyFile", "workFolder", "pipeline", "service");
+    try (FlightTestSupport t = new FlightTestSupport("fs-options", 1_000, false, SignInGuard.defaults(),
+        SessionTokens.defaults())) {
+      for (String name : options) {
+        for (String value : List.of(o, o + "%2Fx.duckdb", "..%2F..%2Fetc%2Fpasswd")) {
+          try (Connection c = DriverManager.getConnection(t.jdbcUrl("analyst", "&" + name + "=" + value));
+               Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM customers")) {
+            rs.next(); // ignored as a setting of the client itself: allowed, and changes nothing on the server
+          } catch (SQLException refused) {
+            // refused as unknown, or (catalog, schema) a session option the server doesn't offer
+            assertTrue(causeContains(refused, "HDS-OPTION") || causeContains(refused, "UNIMPLEMENTED"),
+                name + ": " + refused);
+          }
+        }
+      }
+      for (String project : List.of("..%2F..%2Fetc", "%2Fetc%2Fpasswd", o)) {
+        SQLException e = assertThrows(SQLException.class, () -> {
+          try (Connection c = DriverManager.getConnection(t.jdbcUrl("analyst", "&project=" + project));
+               Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT 1")) {
+            rs.next();
+          }
+        });
+        assertTrue(causeContains(e, "there is no project"), project + ": " + e);
+      }
+    }
+    try (var files = java.nio.file.Files.list(outside)) {
+      assertEquals(0, files.count(), "a connection option wrote a file");
+    }
+  }
+
   static boolean causeContains(Throwable e, String text) {
     for (Throwable t = e; t != null; t = t.getCause()) {
       if (String.valueOf(t.getMessage()).contains(text)) return true;
