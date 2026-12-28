@@ -41,6 +41,25 @@ class PluginSettingsTest {
   }
 
   @Test
+  void theCacheIsOnWithTwoGigabytesAndTenMinutesByDefault() throws Exception {
+    PluginSettings s = read("");
+    assertTrue(s.cacheEnabled());
+    assertEquals(2L << 30, s.cacheBudget());
+    assertEquals(512L << 20, s.cacheMaxEntry());
+    assertEquals(Duration.ofMinutes(10), s.cacheTtl());
+    assertEquals(Duration.ofDays(1), s.cacheMaxTtl());
+    PluginSettings t = read("cache.enabled=false\ncache.budget=1GB\ncache.ttlSeconds=60\n");
+    assertFalse(t.cacheEnabled());
+    assertEquals(1L << 30, t.cacheBudget());
+    assertEquals(256L << 20, t.cacheMaxEntry(), "a quarter of the budget");
+    assertEquals(Duration.ofSeconds(60), t.cacheTtl());
+    assertEquals(100L << 20, read("cache.maxEntry=100 MB\n").cacheMaxEntry());
+    assertThrows(IllegalArgumentException.class, () -> read("cache.budget=lots\n"));
+    assertThrows(IllegalArgumentException.class, () -> read("cache.budget=1GB\ncache.maxEntry=2GB\n"));
+    assertThrows(IllegalArgumentException.class, () -> read("cache.budget=10\n"));
+  }
+
+  @Test
   void admissionLimitsAreRead() throws Exception {
     PluginSettings s = read("engine.maxPerUser=0\nengine.maxPerService=2\nengine.queueSeconds=5\n");
     assertEquals(0, s.maxPerUser());

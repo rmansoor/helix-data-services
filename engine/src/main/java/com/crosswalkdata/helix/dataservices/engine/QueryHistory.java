@@ -14,12 +14,19 @@ public interface QueryHistory {
    * One scan of a query.
    *
    * @param version the pipeline version the service is pinned to (CWDI-498: the audit names services and versions)
+   * @param cache   how the result cache served it: hit, shared (read a fill another query started), miss, off; null
+   *                without a cache (CWDI-497)
    */
   record Scan(String service, long rowsRead, boolean finished, String pushDown, List<String> notPushed, Long limit,
-              int filtersPushed, String version) {
+              int filtersPushed, String version, String cache) {
     public Scan(String service, long rowsRead, boolean finished, String pushDown, List<String> notPushed, Long limit,
                 int filtersPushed) {
-      this(service, rowsRead, finished, pushDown, notPushed, limit, filtersPushed, null);
+      this(service, rowsRead, finished, pushDown, notPushed, limit, filtersPushed, null, null);
+    }
+
+    public Scan(String service, long rowsRead, boolean finished, String pushDown, List<String> notPushed, Long limit,
+                int filtersPushed, String version) {
+      this(service, rowsRead, finished, pushDown, notPushed, limit, filtersPushed, version, null);
     }
   }
 

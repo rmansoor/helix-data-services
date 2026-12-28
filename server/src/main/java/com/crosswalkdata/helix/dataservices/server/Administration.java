@@ -28,4 +28,19 @@ interface Administration {
   Optional<RunningQuery.Live> cancel(long queryId, String user);
 
   QueryHistory history();
+
+  /** The result cache, or null when it is off (CWDI-497). */
+  default com.crosswalkdata.helix.dataservices.engine.ResultCache cache() {
+    return null;
+  }
+
+  /**
+   * Clears the result cache of one service, or all of it when {@code project} and {@code name} are null, for
+   * {@code user}, with an audit line. Empty when the cache is off.
+   */
+  default Optional<com.crosswalkdata.helix.dataservices.engine.ResultCache.Cleared> clearCache(String project,
+                                                                                            String name,
+                                                                                            String user) {
+    return Optional.empty();
+  }
 }

@@ -52,12 +52,21 @@ final class QueryAudit implements QueryHistory {
         .collect(Collectors.joining(", "));
   }
 
+  /**
+   * How the result cache served the query's scans (CWDI-497): {@code hit}, {@code shared} (read a scan another query
+   * started), {@code miss}, {@code off}; one per scan, in order. {@code none} for a query without scans.
+   */
+  static String cache(Entry e) {
+    if (e.scans().isEmpty()) return "none";
+    return e.scans().stream().map(s -> s.cache() == null ? "off" : s.cache()).collect(Collectors.joining(","));
+  }
+
   static String detail(Entry e) {
     StringBuilder b = new StringBuilder();
     b.append("query=").append(e.queryId()).append(" outcome=").append(e.outcome())
         .append(" rows=").append(e.rows()).append(" bytes=").append(e.bytes())
         .append(" ms=").append(e.millis()).append(" queueMs=").append(e.queueMillis())
-        .append(" cache=none"); // the result cache comes with design 5.5
+        .append(" cache=").append(cache(e));
     if (e.spillBytes() > 0) b.append(" spillBytes=").append(e.spillBytes());
     if (!e.scans().isEmpty()) {
       b.append(" pushDown=[").append(e.scans().stream().map(s -> s.service() + ": " + s.filtersPushed() + " filters"

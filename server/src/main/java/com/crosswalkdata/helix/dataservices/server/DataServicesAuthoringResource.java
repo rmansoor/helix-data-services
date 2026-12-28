@@ -130,6 +130,17 @@ public class DataServicesAuthoringResource {
     }, true);
   }
 
+  /** Clears the service's result cache: its publisher or "Manage data services"; audited (CWDI-497). */
+  @POST
+  @Path("/cache/clear")
+  @Produces(MediaType.APPLICATION_JSON)
+  public Response clearCache(@QueryParam("project") String project, @QueryParam("name") String name) {
+    return call(a -> {
+      if (project == null || name == null) throw new BadRequest("project and name are required");
+      return a.clearCache(project, name);
+    }, true);
+  }
+
   @GET
   @Path("/usage")
   @Produces(MediaType.APPLICATION_JSON)

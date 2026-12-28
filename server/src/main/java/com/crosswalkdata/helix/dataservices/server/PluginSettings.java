@@ -42,13 +42,19 @@ import java.util.function.UnaryOperator;
  * @param idleStream       a query whose client reads none of its rows for this long is stopped (HDS-TIMEOUT); zero for
  *                         no limit
  * @param historyDays      how many days the query history keeps
+ * @param cacheEnabled     whether scans are cached on disk (CWDI-497, design 5.5)
+ * @param cacheBudget      the most disk the cache may take, in bytes
+ * @param cacheMaxEntry    the largest single entry, in bytes; a bigger scan is served uncached
+ * @param cacheTtl         the TTL of a service that sets none
+ * @param cacheMaxTtl      the longest TTL any service may have
  */
 public record PluginSettings(boolean enabled, String host, int port, Path certificateChain, Path privateKey,
                              List<String> projects, int slots, String memoryLimit, String maxTempSize, int threads,
                              Duration statementTimeout, Duration refresh, URI tray, String trayToken,
                              String trayRepository, long scanMaxRows, long scanMaxBytes, int scanMaxSeconds,
                              Duration scanStartTimeout, String scanSource, int maxPerUser, int maxPerService,
-                             Duration queueTimeout, Duration idleStream, int historyDays) {
+                             Duration queueTimeout, Duration idleStream, int historyDays, boolean cacheEnabled,
+                             long cacheBudget, long cacheMaxEntry, Duration cacheTtl, Duration cacheMaxTtl) {
 
   public static final String FILE = "data-services.properties";
 
@@ -57,7 +63,8 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
       "engine.timeoutSeconds", "catalog.refreshSeconds", "tray.url", "tray.token", "tray.repository",
       "scan.maxRows", "scan.maxBytes", "scan.maxSeconds", "scan.startTimeoutSeconds",
       "scan.source", "engine.maxPerUser", "engine.maxPerService", "engine.queueSeconds",
-      "flight.idleStreamSeconds", "history.days");
+      "flight.idleStreamSeconds", "history.days", "cache.enabled", "cache.budget", "cache.maxEntry",
+      "cache.ttlSeconds", "cache.maxTtlSeconds");
 
   /** The token is never part of the text form. */
   @Override
@@ -117,6 +124,9 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
     if (source.equals("tray") && trayUrl == null) {
       throw new IllegalArgumentException("scan.source=tray needs tray.url and tray.token");
     }
+    long budget = size(p, "cache.budget", 2L << 30, 1L << 20, 1L << 42);
+    long maxEntry = size(p, "cache.maxEntry", budget / 4, 1L << 10, 1L << 42);
+    if (maxEntry > budget) throw new IllegalArgumentException("cache.maxEntry must not be larger than cache.budget");
     return new PluginSettings(enabled, host, port, cert, key, List.copyOf(projects),
         (int) number(p, "engine.slots", 4, 1, 256), text(p, "engine.memory", "512MB"), text(p, "engine.temp", "8GB"),
         (int) number(p, "engine.threads", 4, 1, 256),
@@ -129,7 +139,41 @@ public record PluginSettings(boolean enabled, String host, int port, Path certif
         (int) number(p, "engine.maxPerUser", 4, 0, 256), (int) number(p, "engine.maxPerService", 8, 0, 256),
         Duration.ofSeconds(number(p, "engine.queueSeconds", 30, 0, 3_600)),
         Duration.ofSeconds(number(p, "flight.idleStreamSeconds", 300, 0, 86_400)),
-        (int) number(p, "history.days", 30, 1, 366));
+        (int) number(p, "history.days", 30, 1, 366), bool(p, "cache.enabled", true), budget, maxEntry,
+        Duration.ofSeconds(number(p, "cache.ttlSeconds", 600, 0, 30L * 86_400)),
+        Duration.ofSeconds(number(p, "cache.maxTtlSeconds", 86_400, 0, 30L * 86_400)));
+  }
+
+  /** A size as people write it: 2GB, 512MB, 1536KB, or bytes. */
+  static String bytes(long n) {
+    for (String[] u : new String[][] {{"TB", "40"}, {"GB", "30"}, {"MB", "20"}, {"KB", "10"}}) {
+      long unit = 1L << Integer.parseInt(u[1]);
+      if (n >= unit && n % unit == 0) return n / unit + u[0];
+    }
+    return n + "B";
+  }
+
+  /** A size such as {@code 2GB}, {@code 512MB} or a number of bytes. */
+  static long size(Properties p, String key, long dflt, long min, long max) {
+    String v = text(p, key, String.valueOf(dflt)).toUpperCase(Locale.ROOT).replace(" ", "");
+    long unit = 1;
+    for (String[] u : new String[][] {{"TB", "1099511627776"}, {"GB", "1073741824"}, {"MB", "1048576"},
+        {"KB", "1024"}, {"B", "1"}}) {
+      if (v.endsWith(u[0])) {
+        unit = Long.parseLong(u[1]);
+        v = v.substring(0, v.length() - u[0].length());
+        break;
+      }
+    }
+    long n;
+    try {
+      n = Math.multiplyExact(Long.parseLong(v), unit);
+    } catch (NumberFormatException | ArithmeticException e) {
+      throw new IllegalArgumentException(key + " must be a size such as 2GB or 512MB");
+    }
+    if (n < min || n > max) throw new IllegalArgumentException(key + " must be between " + min + " and " + max
+        + " bytes");
+    return n;
   }
 
   private static String text(Properties p, String key, String dflt) {

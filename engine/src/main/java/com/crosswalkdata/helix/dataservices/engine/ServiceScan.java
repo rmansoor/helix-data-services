@@ -36,5 +36,7 @@ public interface ServiceScan extends AutoCloseable {
     public volatile boolean finished;
     /** What the source did with the push-down, as its end says (such as {@code applied}); null when unknown. */
     public volatile String pushDown;
+    /** How the result cache served the scan ({@link ResultCache#HIT} and the others); null without a cache. */
+    public volatile String cache;
   }
 }

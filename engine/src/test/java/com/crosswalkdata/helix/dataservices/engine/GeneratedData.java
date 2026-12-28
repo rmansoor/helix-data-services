@@ -217,6 +217,7 @@ public final class GeneratedData {
   public ServiceScan open(ScanRequest request, BufferAllocator allocator, int failAfterBatches) {
     ServiceScan.Stats stats = new ServiceScan.Stats();
     java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+    lastCancelled = cancelled;
     List<Col> out = new ArrayList<>();
     for (Col c : cols) {
       if (request.columns().contains(c.field().getName())) out.add(c);
@@ -312,6 +313,12 @@ public final class GeneratedData {
   }
 
   volatile ScanRequest lastRequest;
+  private volatile java.util.concurrent.atomic.AtomicBoolean lastCancelled;
+
+  /** Whether the last scan started was cancelled at its source. */
+  public boolean lastScanCancelled() {
+    return lastCancelled != null && lastCancelled.get();
+  }
 
   private Col col(String n) {
     for (Col c : cols) if (c.field().getName().equalsIgnoreCase(n)) return c;

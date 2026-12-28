@@ -30,8 +30,11 @@ public final class FileSystemDefinitionStore implements DefinitionStore {
     return "/" + root.relativize(file).toString().replace('\\', '/');
   }
 
+  /** Time, size and a checksum: two writes in the same millisecond with the same size still differ. */
   private static String stamp(Path f) throws IOException {
-    return Files.getLastModifiedTime(f).toMillis() + ":" + Files.size(f);
+    java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+    crc.update(Files.readAllBytes(f));
+    return Files.getLastModifiedTime(f).toMillis() + ":" + Files.size(f) + ":" + Long.toHexString(crc.getValue());
   }
 
   @Override
