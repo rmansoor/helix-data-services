@@ -135,6 +135,27 @@ Unsafe calls send the CSRF token when the Helix Security Web plugin asks for one
 API, all under `/plugin/helix-data-services/api/v1/admin`: `GET overview`, `POST services/unpublish?project=&name=`,
 `POST queries/{id}/cancel`, `GET history?user=&service=&outcome=&hours=&limit=`.
 
+## Studio Pipelines' data service panel
+
+Studio Pipelines (CWDI-500) marks a step as a data service and calls `/plugin/helix-data-services/api/v1/authoring`.
+The pipeline is always read as the signed-in user at its latest saved version, and a publish pins that version. The
+author sends the step's fields (names and the pipeline's types) and the fields of the pipeline's source steps; the
+push-down analysis reads the saved pipeline file itself (`KtrGraph`, plain XML with no DOCTYPE, then
+`LineageAnalyzer`).
+
+| Call | Needs | What it does |
+|---|---|---|
+| `GET status` | Query data services | what the panel may offer: test, publish, projects |
+| `GET services?pipeline=` | read access to the pipeline | the services published from it, for the step badges |
+| `POST check` | write access to the pipeline | columns with SQL types, lineage, the push-down plan and warnings; writes nothing |
+| `POST test` (`sql`, `maxRows` up to 100) | Query data services, Execute, write access | runs the SQL on the draft, which only this query sees; rows, EXPLAIN, plan/queue/run times, rows read and returned; audited as `data-service-test` with a hash of the SQL |
+| `POST publish` (`confirm`) | Manage data services, write access | without `confirm`: the warnings only; with it: writes the definition, audited as `data-service-publish` |
+| `POST unpublish?project=&name=` | Manage data services, write access to its pipeline | deletes the definition file |
+| `GET usage?project=&name=&days=` | Manage data services, or the service's publisher | queries per day, p50/p95, top callers, errors (the cache hit rate is null until CWDI-497) |
+
+A draft is never in the catalog, never in the plan cache and never visible to Flight SQL, JDBC or the REST queries:
+only this path passes it to the engine, for one query (`QueryContext.withDraft`).
+
 ## Query history
 
 Each query run over Flight SQL is recorded once it ends, including queries refused at admission or that fail. The record keeps the plan as EXPLAIN shows it, what each scan pushed down and what it didn't, the queue wait and total time, rows sent and read, spill, and the outcome (`OK` or the error code and message). It never keeps rows or values of the query: literals in the plan and the executor SQL, pushed filter values, pipeline parameter values and bound parameters all show as `?` (so `WHERE ssn = '123-45-6789'` is kept as `WHERE ssn = '?'`), and quoted values in error messages show as `'?'`. The query's own state is dropped when it ends. Records are kept for `history.days` (default 30) in daily files under the plugin's work folder. Users with "Manage data services" read them newest first:

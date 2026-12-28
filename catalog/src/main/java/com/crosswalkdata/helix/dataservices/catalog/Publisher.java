@@ -53,6 +53,17 @@ public final class Publisher {
   }
 
   public Result publish(Request r) {
+    Result prepared = prepare(r);
+    store.write(prepared.path(), DefinitionJson.write(prepared.definition()));
+    catalog.onSaved(prepared.path());
+    return prepared;
+  }
+
+  /**
+   * Checks a request and builds its definition and warnings without writing anything: what Studio Pipelines shows
+   * before Publish, and the draft its Test tab queries (CWDI-500).
+   */
+  public Result prepare(Request r) {
     Names.check("Service", r.name());
     String project = catalog.projects().find(r.project() == null ? ProjectList.DEFAULT : r.project());
     if (project == null) {
@@ -122,8 +133,6 @@ public final class Publisher {
         new ServiceDefinition.PipelineRef(r.pipelinePath(), r.pipelineVersion()), r.step(), columns, r.parameters(),
         r.lineage(), r.cache() == null ? ServiceDefinition.Cache.DEFAULT : r.cache(), r.user(), clock.instant(),
         r.sources(), r.columnParameters());
-    store.write(path, DefinitionJson.write(def));
-    catalog.onSaved(path);
     return new Result(def, path, List.copyOf(warnings));
   }
 

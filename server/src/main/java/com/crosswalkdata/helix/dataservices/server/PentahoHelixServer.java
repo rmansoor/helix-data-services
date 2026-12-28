@@ -99,6 +99,42 @@ final class PentahoHelixServer implements HelixServer {
     }
   }
 
+  /** Pipelines larger than this are not read for the publish-time analysis. */
+  static final int MAX_PIPELINE_BYTES = 32 * 1024 * 1024;
+
+  @Override
+  public Optional<PipelineFile> pipelineFile(String path) throws IOException {
+    IUnifiedRepository repo = PentahoSystem.get(IUnifiedRepository.class);
+    if (repo == null || path == null || !path.startsWith("/")) return Optional.empty();
+    RepositoryFile f;
+    try {
+      f = repo.getFile(path); // as the signed-in user: null when they may not read it
+    } catch (RuntimeException e) {
+      return Optional.empty();
+    }
+    if (f == null || f.isFolder()) return Optional.empty();
+    if (f.getFileSize() > MAX_PIPELINE_BYTES) throw new IOException("the pipeline file is larger than 32 MB");
+    SimpleRepositoryFileData data = repo.getDataForRead(f.getId(), SimpleRepositoryFileData.class);
+    byte[] bytes;
+    try (InputStream in = data.getInputStream()) {
+      bytes = in.readNBytes(MAX_PIPELINE_BYTES + 1);
+    }
+    if (bytes.length > MAX_PIPELINE_BYTES) throw new IOException("the pipeline file is larger than 32 MB");
+    String version = f.getVersionId() == null ? null : f.getVersionId().toString();
+    return Optional.of(new PipelineFile(f.getPath(), version, bytes));
+  }
+
+  @Override
+  public boolean mayWrite(String path) {
+    try {
+      IUnifiedRepository repo = PentahoSystem.get(IUnifiedRepository.class);
+      return repo != null && path != null && repo.hasAccess(path,
+          java.util.EnumSet.of(org.pentaho.platform.api.repository2.unified.RepositoryFilePermission.WRITE));
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
   @Override
   public String currentUser() {
     IPentahoSession session = PentahoSessionHolder.getSession();

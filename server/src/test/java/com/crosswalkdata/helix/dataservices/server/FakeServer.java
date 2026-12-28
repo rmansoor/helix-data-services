@@ -34,6 +34,26 @@ final class FakeServer implements HelixServer {
     this.files = new FileSystemDefinitionStore(repository);
   }
 
+  /** Pipeline files by path, and who may change them. */
+  final Map<String, PipelineFile> pipelines = new HashMap<>();
+  final Map<String, Set<String>> writable = new HashMap<>();
+
+  @Override
+  public java.util.Optional<PipelineFile> pipelineFile(String path) {
+    PipelineFile f = pipelines.get(path);
+    String user = current.get();
+    if (f == null || user == null) return java.util.Optional.empty();
+    boolean may = readable.getOrDefault(user, Set.of()).contains(path)
+        || writable.getOrDefault(user, Set.of()).contains(path);
+    return may ? java.util.Optional.of(f) : java.util.Optional.empty();
+  }
+
+  @Override
+  public boolean mayWrite(String path) {
+    String user = current.get();
+    return user != null && writable.getOrDefault(user, Set.of()).contains(path);
+  }
+
   @Override
   public String currentUser() {
     return current.get();
