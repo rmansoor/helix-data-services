@@ -2,6 +2,7 @@ package com.crosswalkdata.helix.dataservices.server;
 
 import com.crosswalkdata.helix.dataservices.catalog.ProjectList;
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
+import com.crosswalkdata.helix.dataservices.engine.RunningQuery;
 import com.crosswalkdata.helix.dataservices.engine.EngineException;
 import com.crosswalkdata.helix.dataservices.engine.EngineSettings;
 import com.crosswalkdata.helix.dataservices.engine.QueryEngine;
@@ -16,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +39,7 @@ final class DataServicesRuntime implements AutoCloseable {
   final ServiceCatalog catalog;
   final PlatformAccess access;
   private final HelixServer server;
+  private final RepositoryDefinitionStore store;
   private final Path work;
   private final BufferAllocator allocator;
   private final QueryEngine engine;
@@ -71,8 +74,8 @@ final class DataServicesRuntime implements AutoCloseable {
     this.settings = settings;
     this.work = work;
     Files.createDirectories(work);
-    catalog = new ServiceCatalog(new RepositoryDefinitionStore(server.repository(), server),
-        new ProjectList(settings.projects()));
+    store = new RepositoryDefinitionStore(server.repository(), server);
+    catalog = new ServiceCatalog(store, new ProjectList(settings.projects()));
     catalog.build(snapshot());
     catalog.onChange(new PublishAudit(server)); // after the start-up build: only changes from now on are audited
     catalog.writeSnapshot(snapshot());
@@ -117,6 +120,28 @@ final class DataServicesRuntime implements AutoCloseable {
 
   int port() {
     return flight.port();
+  }
+
+  // ------------------------------------------------------------------ administration (CWDI-501)
+
+  /** What the administrators' page works with. */
+  Administration administration() {
+    return new AdminActions(catalog, store, new AdminActions.Queries() {
+      @Override
+      public List<RunningQuery.Live> live() {
+        return engine.live();
+      }
+
+      @Override
+      public java.util.Optional<RunningQuery.Live> cancel(long id) {
+        return engine.cancel(id);
+      }
+
+      @Override
+      public int queued() {
+        return engine.queuedQueries();
+      }
+    }, engine::history, server, () -> catalog.writeSnapshot(snapshot()));
   }
 
   private Path snapshot() {

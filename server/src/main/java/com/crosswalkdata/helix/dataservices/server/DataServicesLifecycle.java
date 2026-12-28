@@ -51,9 +51,10 @@ public class DataServicesLifecycle implements IPluginLifecycleListener {
         try {
           DataServicesRuntime.start(server, settings, work);
           return;
-        } catch (IllegalStateException e) {
-          // the repository isn't up yet: try again for up to five minutes
-          if (attempt >= 60) throw e;
+        } catch (RuntimeException e) {
+          // the repository isn't up yet, or its security isn't: try again for up to five minutes
+          if (!notReadyYet(e) || attempt >= 60) throw e;
+          if (attempt == 1) LOG.info("Helix Data Services: waiting for the repository (" + e.getMessage() + ")");
           Thread.sleep(5_000);
         }
       }
@@ -62,6 +63,20 @@ public class DataServicesLifecycle implements IPluginLifecycleListener {
     } catch (Exception e) {
       LOG.log(Level.SEVERE, "Helix Data Services did not start: " + e.getMessage(), e);
     }
+  }
+
+  /**
+   * Whether a start failed only because the server isn't ready: no repository yet, or the repository refusing the
+   * system user while the server's authorization is still starting (it checks "Read Content" on every call, and that
+   * check fails until the platform has started).
+   */
+  static boolean notReadyYet(RuntimeException e) {
+    for (Throwable t = e; t != null; t = t.getCause()) {
+      if (t instanceof IllegalStateException) return true;
+      if (t.getClass().getName().endsWith("UnifiedRepositoryAccessDeniedException")) return true;
+      if (t == t.getCause()) break;
+    }
+    return false;
   }
 
   static PluginSettings read(HelixServer server) throws IOException {

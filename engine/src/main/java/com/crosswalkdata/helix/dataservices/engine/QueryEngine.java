@@ -82,6 +82,27 @@ public final class QueryEngine implements AutoCloseable {
     this.history = h == null ? QueryHistory.NONE : h;
   }
 
+  private final java.util.concurrent.ConcurrentMap<Long, RunningQuery> live = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** The queries running now, oldest first, as administrators see them (CWDI-501). */
+  public List<RunningQuery.Live> live() {
+    return live.values().stream().map(RunningQuery::live)
+        .sorted(java.util.Comparator.comparing(RunningQuery.Live::started)).toList();
+  }
+
+  /**
+   * Cancels a running query (an administrator's cancel, CWDI-501).
+   *
+   * @return what it was, or empty when no such query runs
+   */
+  public Optional<RunningQuery.Live> cancel(long queryId) {
+    RunningQuery rq = live.get(queryId);
+    if (rq == null) return Optional.empty();
+    RunningQuery.Live was = rq.live();
+    rq.cancel();
+    return Optional.of(was);
+  }
+
   /** Queries running now (admitted, not yet closed). */
   public int runningQueries() {
     return admission.running();
@@ -152,6 +173,9 @@ public final class QueryEngine implements AutoCloseable {
     }
     RunningQuery rq = new RunningQuery(plan, params, lease, allocator, settings.resultBatchRows(), maxRows, ticket);
     rq.queueMillis = queueMillis;
+    rq.user = user;
+    live.put(rq.id, rq);
+    rq.onClosed = () -> live.remove(rq.id);
     try {
       Duration t = timeout == null ? settings.defaultTimeout() : timeout;
       if (!t.isZero() && !t.isNegative()) {

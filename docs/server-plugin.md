@@ -115,6 +115,26 @@ A scan that reaches `scan.maxRows`, `scan.maxBytes` or `scan.maxSeconds` (or Tra
 query with `HDS-ROW-LIMIT`: the result would be cut, and Helix never returns part of a result as if it were all of it.
 JDBC `setMaxRows` is different: it returns exactly that many rows, as JDBC defines.
 
+## Administration page
+
+Administration > Data services (CWDI-501) is the plugin's own page, added by an overlay in `plugin.xml`; without the
+plugin there is no entry. It needs "Manage data services": the manifest guards the tab and
+`/plugin/helix-data-services/api/v1/admin`, and every call checks again.
+
+| Tab | What it does |
+|---|---|
+| Services | every published service with owner, pipeline version, step and status; Sharing opens the definition's folder in Files (the service takes that folder's sharing); Unpublish deletes the definition file, never the pipeline; Clear cache stays disabled until the result cache exists (CWDI-497) |
+| Running queries | id, user, start, services, phase, rows read and the SQL with every literal as `?`; Cancel stops any user's query |
+| History | the query history filtered by user, service, outcome (OK, errors, or one code) and hours, with the plan and push-down decisions |
+| Settings | the settings in effect, read from `data-services.properties` (the Tray token only as "set"); changed in the file, then a restart; the JDBC driver download |
+
+An administrator's cancel is audited as `data-service-cancel` (actor the administrator, target the services, detail
+the query id and its user); an unpublish from the page as `data-service-unpublish` with the administrator as actor.
+Unsafe calls send the CSRF token when the Helix Security Web plugin asks for one.
+
+API, all under `/plugin/helix-data-services/api/v1/admin`: `GET overview`, `POST services/unpublish?project=&name=`,
+`POST queries/{id}/cancel`, `GET history?user=&service=&outcome=&hours=&limit=`.
+
 ## Query history
 
 Each query run over Flight SQL is recorded once it ends, including queries refused at admission or that fail. The record keeps the plan as EXPLAIN shows it, what each scan pushed down and what it didn't, the queue wait and total time, rows sent and read, spill, and the outcome (`OK` or the error code and message). It never keeps rows or values of the query: literals in the plan and the executor SQL, pushed filter values, pipeline parameter values and bound parameters all show as `?` (so `WHERE ssn = '123-45-6789'` is kept as `WHERE ssn = '?'`), and quoted values in error messages show as `'?'`. The query's own state is dropped when it ends. Records are kept for `history.days` (default 30) in daily files under the plugin's work folder. Users with "Manage data services" read them newest first:

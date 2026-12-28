@@ -19,6 +19,9 @@ interface HelixServer {
   /** Runs as a user, with that user's roles, as if they were signed in (permission and ACL checks). */
   <T> T asUser(String user, Callable<T> work) throws Exception;
 
+  /** The signed-in user of the current call; null when there is none. */
+  String currentUser();
+
   /** Whether the current user (see {@link #asUser}) holds a permission. A permission nobody declares is never held. */
   boolean isAllowed(String permission);
 

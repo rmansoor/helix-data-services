@@ -16,9 +16,13 @@
     "contentTypes": [
       { "id": "hds", "guards": { "view": "dataservices.query", "edit": "dataservices.admin" } }
     ],
+    "adminTabs": [
+      { "id": "helix-data-services", "guards": { "view": "dataservices.admin" } }
+    ],
     "restPaths": [
       { "path": "/plugin/helix-data-services/api", "guards": { "view": "dataservices.query" } },
-      { "path": "/plugin/helix-data-services/api/v1/history", "guards": { "view": "dataservices.admin" } }
+      { "path": "/plugin/helix-data-services/api/v1/history", "guards": { "view": "dataservices.admin" } },
+      { "path": "/plugin/helix-data-services/api/v1/admin", "guards": { "view": "dataservices.admin" } }
     ],
     "connectors": ["helix-data-services"]
   },
