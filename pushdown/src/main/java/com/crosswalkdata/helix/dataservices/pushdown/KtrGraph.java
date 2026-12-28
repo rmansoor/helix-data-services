@@ -33,6 +33,7 @@ public final class KtrGraph {
   /** The step types with their own kind; every other type is OTHER, or OTHER_INPUT when nothing feeds it. */
   static final Map<String, StepKind> KINDS = Map.of(
       "TableInput", StepKind.TABLE_INPUT,
+      "HelixConnectorInput", StepKind.CONNECTOR_INPUT, // the Connector input of helix-connectors-kettle (CWDI-511)
       "SelectValues", StepKind.SELECT_FIELDS,
       "FilterRows", StepKind.FILTER_ROWS,
       "Constant", StepKind.ADD_CONSTANTS,
