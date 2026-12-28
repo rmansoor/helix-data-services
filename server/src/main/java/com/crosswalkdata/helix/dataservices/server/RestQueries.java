@@ -55,9 +55,9 @@ import org.apache.calcite.rel.type.RelDataTypeField;
  *
  * <p>Errors found before the first byte (SQL, parameters, admission, a scan that fails before the result starts)
  * are answered as problem details with a status. After that a result can still fail, and each format says so:
- * NDJSON ends with an error object instead of the end object; CSV sends the outcome in the {@code Helix-Query-Status}
- * trailer; an Arrow stream is broken off without its end marker, so no reader takes it for a complete result. Every
- * outcome is also in the query history.
+ * NDJSON ends with an error object instead of the end object; CSV and Arrow send the outcome in the
+ * {@code Helix-Query-Status} trailer, and an Arrow stream then ends with an incomplete message, so no reader takes it
+ * for a complete result. Every outcome is also in the query history.
  */
 final class RestQueries {
 
@@ -313,7 +313,7 @@ final class RestQueries {
    * Writes the result in {@code format} and closes the query; the outcome goes to the history in every case. When the
    * client goes away the query is cancelled.
    *
-   * @return how it ended; an Arrow result that failed throws instead, to break the stream off
+   * @return how it ended; throws only when the client went away
    */
   Outcome write(Started s, Format format, OutputStream out) throws IOException {
     long rows = 0;
@@ -391,8 +391,17 @@ final class RestQueries {
       rq.cancel();
       code = ee.code();
       message = detail(ee);
-      if (format == Format.ARROW || clientGone(e)) {
+      if (clientGone(e)) {
         breakOff = e instanceof IOException io ? io : new IOException(ee.getMessage(), e);
+      } else if (format == Format.ARROW) {
+        // A stream that just stops reads as complete to most Arrow readers (EOF between messages counts as the
+        // end), and the container ends the HTTP body cleanly. So end it with a message that can't be whole.
+        try {
+          out.write(INCOMPLETE);
+          out.flush();
+        } catch (IOException gone) {
+          breakOff = gone;
+        }
       }
     }
     long millis = (System.nanoTime() - s.startedNanos()) / 1_000_000;
@@ -423,6 +432,12 @@ final class RestQueries {
     String prefix = e.code() + ": ";
     return m.startsWith(prefix) ? m.substring(prefix.length()) : m;
   }
+
+  /**
+   * Ends a failed Arrow result: the IPC continuation marker and a metadata length with no metadata after it, so every
+   * reader reports a truncated stream instead of taking the rows so far for the whole result.
+   */
+  static final byte[] INCOMPLETE = {(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff, 0, 0, 1, 0};
 
   /** The trailer value: {@code end; rows=8; queryId=3} or {@code error; code=HDS-SCAN-FAILED; rows=2; queryId=3}. */
   static String status(Outcome o, long queryId) {

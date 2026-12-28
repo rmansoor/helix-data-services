@@ -75,8 +75,8 @@ public class DataServicesResource {
   /**
    * Runs SQL as the signed-in user and streams the result in the format the Accept header asks for: Arrow stream,
    * NDJSON (the default) or CSV. Errors before the result starts are problem details; how a started result ended is
-   * its NDJSON last line, the CSV trailer {@code Helix-Query-Status}, or for Arrow a stream broken off without its end
-   * marker; and always the query history. The query id is in the {@code Helix-Query-Id} header, for cancel.
+   * its NDJSON last line, the {@code Helix-Query-Status} trailer (CSV and Arrow), an Arrow stream ending in an
+   * incomplete message; and always the query history. The query id is in the {@code Helix-Query-Id} header, for cancel.
    */
   @POST
   @Path("/query")
@@ -103,7 +103,7 @@ public class DataServicesResource {
     java.util.concurrent.atomic.AtomicReference<String> status = new java.util.concurrent.atomic.AtomicReference<>(
         "error; code=HDS-INTERNAL");
     RestQueries.Format f = format.get();
-    boolean trailer = f != RestQueries.Format.ARROW && trailers(http, status);
+    boolean trailer = trailers(http, status);
     jakarta.ws.rs.core.StreamingOutput out = o -> {
       RestQueries.Outcome outcome = q.write(started, f, o);
       status.set(RestQueries.status(outcome, started.query().id));

@@ -135,7 +135,8 @@ per query, with the SQL only as a hash; no row is logged.
 
 Formats: `application/x-ndjson` (default; first line the columns, one array per row, last line
 `{"end": true, …}` or `{"error": {"code", "message"}, …}`), `text/csv` (outcome in the `Helix-Query-Status` trailer
-and the history) and `application/vnd.apache.arrow.stream` (broken off without its end marker on a failure). The query
+and the history) and `application/vnd.apache.arrow.stream` (the same trailer; on a failure the stream ends with an
+incomplete message, so readers report an error: an Arrow stream that just stops reads as complete to pyarrow). The query
 id is in the `Helix-Query-Id` header. Errors before the result starts are `application/problem+json` with the Helix
 code (`HDS-SQL-*` 400, `HDS-PERMISSION` 403, `HDS-BUSY` 503 with `Retry-After`, `HDS-TIMEOUT` 504, …). Unknown
 request fields are refused.

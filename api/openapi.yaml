@@ -35,8 +35,10 @@ paths:
         - `text/csv`: RFC 4180, a header row, `\r\n` line ends, NULL as an empty field. How it ended is in the
           `Helix-Query-Status` trailer (`end; rows=…; queryId=…` or `error; code=…; rows=…; queryId=…`) and in the
           history. Clients that can't read trailers should use NDJSON or Arrow when a short result matters.
-        - `application/vnd.apache.arrow.stream`: the Arrow IPC stream. A failure midway breaks the stream off
-          before its end-of-stream marker, so a reader reports an error instead of a short result.
+        - `application/vnd.apache.arrow.stream`: the Arrow IPC stream. On a failure midway the outcome is in the
+          `Helix-Query-Status` trailer and the stream ends with an incomplete message (continuation marker and a
+          length with nothing after it) instead of its end-of-stream marker, so a reader reports an error instead of
+          a short result.
 
         Values in NDJSON: numbers as JSON numbers (DECIMAL exactly; NaN and infinities as strings), DATE, TIME and
         TIMESTAMP as ISO-8601 text (TIMESTAMPTZ in UTC with `Z`), VARBINARY as base64, BOOLEAN as true/false.
@@ -63,7 +65,7 @@ paths:
               description: The query's id, for cancel and the history.
             Trailer:
               schema: { type: string, const: Helix-Query-Status }
-              description: For CSV and NDJSON, when the server can send trailers.
+              description: When the server can send trailers (HTTP/1.1 chunked).
           content:
             application/x-ndjson:
               schema: { type: string }

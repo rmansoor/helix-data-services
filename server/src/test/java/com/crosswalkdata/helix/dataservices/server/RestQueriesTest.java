@@ -223,12 +223,17 @@ class RestQueriesTest {
 
     RestQueries.Started a = rest.start("ann", RestQueries.parse(body(all)));
     ByteArrayOutputStream arrow = new ByteArrayOutputStream();
-    assertThrows(IOException.class, () -> rest.write(a, RestQueries.Format.ARROW, arrow),
-        "an Arrow result is broken off");
-    byte[] bytes = arrow.toByteArray();
-    byte[] eos = {(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff, 0, 0, 0, 0};
-    assertFalse(bytes.length >= 8 && java.util.Arrays.equals(java.util.Arrays.copyOfRange(bytes, bytes.length - 8,
-        bytes.length), eos), "no end marker");
+    RestQueries.Outcome ao = rest.write(a, RestQueries.Format.ARROW, arrow);
+    assertEquals("HDS-SCAN-FAILED", ao.code());
+    long read = 0;
+    try (ArrowStreamReader r = new ArrowStreamReader(new ByteArrayInputStream(arrow.toByteArray()), allocator)) {
+      long[] n = {0};
+      IOException e = assertThrows(IOException.class, () -> {
+        while (r.loadNextBatch()) n[0] += r.getVectorSchemaRoot().getRowCount();
+      }, "a reader must not take the rows so far for the whole result");
+      read = n[0];
+    }
+    assertTrue(read > 0, "rows came before the failure");
 
     assertEquals(3, history.stream().filter(h -> h.outcome().equals("HDS-SCAN-FAILED")).count(),
         "every failure is in the history");
