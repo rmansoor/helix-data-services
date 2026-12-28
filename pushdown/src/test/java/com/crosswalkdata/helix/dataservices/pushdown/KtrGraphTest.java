@@ -115,4 +115,52 @@ class KtrGraphTest {
     assertThrows(IOException.class, () -> KtrGraph.read(xml.getBytes(StandardCharsets.UTF_8), Map.of()));
     assertThrows(IOException.class, () -> KtrGraph.read("<job/>".getBytes(StandardCharsets.UTF_8), Map.of()));
   }
+
+  /**
+   * A server may put an older parser first on the class path, which refuses accessExternalDTD (found in the CWDI-500
+   * live check): the file is still read, with the JDK's own parser.
+   */
+  @Test
+  void aStricterParserOnTheClassPathDoesNotStopTheReading() throws IOException {
+    String key = "javax.xml.parsers.DocumentBuilderFactory";
+    String was = System.getProperty(key);
+    System.setProperty(key, Strict.class.getName());
+    try {
+      assertTrue(javax.xml.parsers.DocumentBuilderFactory.newInstance() instanceof Strict, "the stricter one is in place");
+      assertEquals(StepKind.TABLE_INPUT, KtrGraph.read(typical(), SOURCE).step("Read orders").kind());
+    } finally {
+      if (was == null) System.clearProperty(key);
+      else System.setProperty(key, was);
+    }
+  }
+
+  /** Like an older Xerces: refuses the JAXP 1.5 properties. */
+  public static final class Strict extends javax.xml.parsers.DocumentBuilderFactory {
+    private final javax.xml.parsers.DocumentBuilderFactory d = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance();
+
+    @Override
+    public javax.xml.parsers.DocumentBuilder newDocumentBuilder() throws javax.xml.parsers.ParserConfigurationException {
+      return d.newDocumentBuilder();
+    }
+
+    @Override
+    public void setAttribute(String name, Object value) {
+      throw new IllegalArgumentException("Property '" + name + "' is not recognized.");
+    }
+
+    @Override
+    public Object getAttribute(String name) {
+      throw new IllegalArgumentException(name);
+    }
+
+    @Override
+    public void setFeature(String name, boolean value) throws javax.xml.parsers.ParserConfigurationException {
+      d.setFeature(name, value);
+    }
+
+    @Override
+    public boolean getFeature(String name) throws javax.xml.parsers.ParserConfigurationException {
+      return d.getFeature(name);
+    }
+  }
 }

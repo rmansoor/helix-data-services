@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.pentaho.platform.api.engine.IAuthorizationPolicy;
+import org.pentaho.platform.api.repository2.unified.Converter;
 import org.pentaho.platform.api.repository2.unified.IUnifiedRepository;
 import org.pentaho.platform.api.repository2.unified.RepositoryFile;
 import org.pentaho.platform.api.repository2.unified.RepositoryFileTree;
@@ -114,10 +115,22 @@ final class PentahoHelixServer implements HelixServer {
     }
     if (f == null || f.isFolder()) return Optional.empty();
     if (f.getFileSize() > MAX_PIPELINE_BYTES) throw new IOException("the pipeline file is larger than 32 MB");
-    SimpleRepositoryFileData data = repo.getDataForRead(f.getId(), SimpleRepositoryFileData.class);
-    byte[] bytes;
-    try (InputStream in = data.getInputStream()) {
-      bytes = in.readNBytes(MAX_PIPELINE_BYTES + 1);
+    byte[] bytes = null;
+    // Transformations and jobs are kept as repository nodes: the platform's PDI converter gives them as Kettle
+    // writes them (as Studio Pipelines reads them). A file kept as plain data is read as it is.
+    Converter converter = converter(path);
+    if (converter != null) {
+      try (InputStream in = converter.convert(f.getId())) {
+        if (in != null) bytes = in.readNBytes(MAX_PIPELINE_BYTES + 1);
+      } catch (RuntimeException e) {
+        bytes = null;
+      }
+    }
+    if (bytes == null) {
+      SimpleRepositoryFileData data = repo.getDataForRead(f.getId(), SimpleRepositoryFileData.class);
+      try (InputStream in = data.getInputStream()) {
+        bytes = in.readNBytes(MAX_PIPELINE_BYTES + 1);
+      }
     }
     if (bytes.length > MAX_PIPELINE_BYTES) throw new IOException("the pipeline file is larger than 32 MB");
     String version = f.getVersionId() == null ? null : f.getVersionId().toString();
@@ -334,5 +347,16 @@ final class PentahoHelixServer implements HelixServer {
   static String stamp(RepositoryFile f) {
     if (f.getVersionId() != null) return "v:" + f.getVersionId();
     return "t:" + (f.getLastModifiedDate() == null ? 0 : f.getLastModifiedDate().getTime()) + ":" + f.getFileSize();
+  }
+
+  /** The platform's PDI stream converter for a .ktr or .kjb path, or null on a server without one. */
+  private static Converter converter(String path) {
+    String name = path.toLowerCase(java.util.Locale.ROOT).endsWith(".kjb") ? "PDIJobStreamConverter"
+        : "PDITransformationStreamConverter";
+    try {
+      return PentahoSystem.get(Converter.class, null, java.util.Map.of("name", name));
+    } catch (RuntimeException e) {
+      return null;
+    }
   }
 }
