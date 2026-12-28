@@ -152,6 +152,7 @@ public final class QueryEngine implements AutoCloseable {
     }
     for (PlannedQuery.ScanPlan sp : plan.scans()) {
       var d = sp.service().definition();
+      if (QueryContext.isDraft(sp.service())) continue; // a draft is not in the catalog
       Optional<ServiceCatalog.Entry> now = catalog.get(d.project(), d.name());
       if (now.isEmpty() || !now.get().stamp().equals(sp.service().stamp())) {
         throw new EngineException("HDS-STALE", "the service " + d.qualifiedName()

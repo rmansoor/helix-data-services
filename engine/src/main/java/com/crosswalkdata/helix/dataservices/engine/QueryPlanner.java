@@ -144,6 +144,7 @@ public final class QueryPlanner {
   /** Plans a query, or returns the cached plan for the same text, project, visibility and catalog version. */
   public PlannedQuery plan(String sql, QueryContext ctx) {
     long version = catalog.version();
+    if (!ctx.drafts().isEmpty()) return planUncached(sql, ctx, version); // a draft's plan is never shared
     String key = version + "\u0000" + ctx.defaultProject() + "\u0000" + ctx.visibilityKey() + "\u0000" + sql;
     PlannedQuery p = cache.get(key);
     if (p != null) {
@@ -174,6 +175,11 @@ public final class QueryPlanner {
         tables = new HashMap<>();
         for (ServiceCatalog.Entry e : catalog.list(project, null, ctx.visible())) {
           tables.put(e.definition().name(), new ServiceTable(e));
+        }
+        for (ServiceCatalog.Entry d : ctx.drafts()) {
+          if (!d.definition().project().equalsIgnoreCase(project)) continue;
+          tables.keySet().removeIf(n -> n.equalsIgnoreCase(d.definition().name()));
+          tables.put(d.definition().name(), new ServiceTable(d));
         }
       }
       return tables;

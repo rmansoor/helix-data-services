@@ -9,5 +9,7 @@
   <bean class="com.crosswalkdata.helix.dataservices.server.DataServicesResource"/>
   <!-- Administration > Data services (CWDI-501); the manifest guards /admin with "Manage data services" -->
   <bean class="com.crosswalkdata.helix.dataservices.server.DataServicesAdminResource"/>
+  <!-- Studio Pipelines' data service panel (CWDI-500): check, test, publish, unpublish, usage -->
+  <bean class="com.crosswalkdata.helix.dataservices.server.DataServicesAuthoringResource"/>
 
 </beans>

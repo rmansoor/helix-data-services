@@ -144,6 +144,80 @@ final class DataServicesRuntime implements AutoCloseable {
     }, engine::history, server, () -> catalog.writeSnapshot(snapshot()));
   }
 
+  /** Studio Pipelines' data service panel (CWDI-500). */
+  Authoring authoring() {
+    return new Authoring(server, catalog, store, this::testDraft, engine::history,
+        () -> catalog.writeSnapshot(snapshot()), Clock.systemUTC());
+  }
+
+  /** Runs a test query on a draft for its author: their own visible services plus the draft, at most maxRows rows. */
+  Authoring.TestRun testDraft(ServiceCatalog.Entry draft, String sql, String user, int maxRows, Duration timeout) {
+    long t0 = System.nanoTime();
+    com.crosswalkdata.helix.dataservices.engine.PlannedQuery plan;
+    try {
+      plan = engine.prepare(sql, access.context(user).withDraft(draft));
+    } catch (EngineException e) {
+      return failed(e, null, (System.nanoTime() - t0) / 1_000_000, 0, 0, 0, List.of());
+    }
+    long planMs = (System.nanoTime() - t0) / 1_000_000;
+    if (plan.parameterCount() > 0) {
+      return failed(new EngineException("HDS-SQL-PARAMETERS", "a test query takes no parameters (?)"), plan.explain(),
+          planMs, 0, 0, 0, List.of());
+    }
+    List<String> names = new java.util.ArrayList<>();
+    List<String> types = new java.util.ArrayList<>();
+    plan.resultSchema().getFields().forEach(f -> {
+      names.add(f.getName());
+      types.add(f.getType().toString());
+    });
+    long t1 = System.nanoTime();
+    try (BufferAllocator child = allocator.newChildAllocator("draft-test", 0, Long.MAX_VALUE);
+         RunningQuery rq = engine.execute(plan, List.of(), child, timeout, maxRows + 1L, user)) {
+      List<List<Object>> rows = new java.util.ArrayList<>();
+      try {
+        org.apache.arrow.vector.ipc.ArrowReader r = rq.result();
+        org.apache.arrow.vector.VectorSchemaRoot root = r.getVectorSchemaRoot();
+        while (r.loadNextBatch()) {
+          for (int i = 0; i < root.getRowCount(); i++) {
+            List<Object> row = new java.util.ArrayList<>(root.getFieldVectors().size());
+            for (org.apache.arrow.vector.FieldVector v : root.getFieldVectors()) row.add(jsonValue(v.getObject(i)));
+            rows.add(row);
+          }
+        }
+      } catch (Throwable e) {
+        EngineException ee = rq.translate(e);
+        return failed(ee, plan.explain(), planMs, rq.queueMillis(), (System.nanoTime() - t1) / 1_000_000,
+            rowsRead(rq), rq.historyScans());
+      }
+      boolean more = rows.size() > maxRows;
+      if (more) rows = rows.subList(0, maxRows);
+      return new Authoring.TestRun("OK", null, names, types, rows, more, plan.explain(), planMs, rq.queueMillis(),
+          (System.nanoTime() - t1) / 1_000_000, rowsRead(rq), rows.size(), rq.historyScans());
+    } catch (EngineException e) {
+      return failed(e, plan.explain(), planMs, 0, (System.nanoTime() - t1) / 1_000_000, 0, List.of());
+    } catch (java.io.IOException | java.sql.SQLException e) {
+      return failed(new EngineException("HDS-SCAN-FAILED", e.getMessage()), plan.explain(), planMs, 0,
+          (System.nanoTime() - t1) / 1_000_000, 0, List.of());
+    }
+  }
+
+  private static long rowsRead(RunningQuery rq) {
+    return rq.scans().values().stream().mapToLong(s -> s.stats().rowsRead.get()).sum();
+  }
+
+  private static Authoring.TestRun failed(EngineException e, String explain, long planMs, long queueMs, long runMs,
+                                          long read, List<com.crosswalkdata.helix.dataservices.engine.QueryHistory.Scan> scans) {
+    return new Authoring.TestRun(e.code(), e.getMessage(), List.of(), List.of(), List.of(), false, explain, planMs,
+        queueMs, runMs, read, 0, scans);
+  }
+
+  /** A cell for JSON: numbers and booleans as they are, binary as its size, everything else as text. */
+  static Object jsonValue(Object v) {
+    if (v == null || v instanceof Number || v instanceof Boolean) return v;
+    if (v instanceof byte[] b) return "(" + b.length + " bytes)";
+    return v.toString();
+  }
+
   private Path snapshot() {
     return work.resolve("catalog-snapshot.json");
   }

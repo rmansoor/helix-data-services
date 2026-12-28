@@ -62,4 +62,13 @@ interface HelixServer {
    * @param scoped whether the sign-in used a token limited to some uses (refused here: no scope covers queries)
    */
   record SignedIn(String user, boolean scoped) {}
+
+  /** A pipeline file at its saved version, as the current user reads it (CWDI-500). */
+  record PipelineFile(String path, String version, byte[] content) {}
+
+  /** The pipeline file at its latest saved version; empty when it doesn't exist or the current user may not read it. */
+  Optional<PipelineFile> pipelineFile(String path) throws java.io.IOException;
+
+  /** Whether the current user may change the file (Studio Pipelines' authors: the draft test needs it). */
+  boolean mayWrite(String path);
 }

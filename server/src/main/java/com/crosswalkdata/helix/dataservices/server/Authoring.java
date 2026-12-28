@@ -1,0 +1,317 @@
+package com.crosswalkdata.helix.dataservices.server;
+
+import com.crosswalkdata.helix.dataservices.catalog.DefinitionStore;
+import com.crosswalkdata.helix.dataservices.catalog.PipelineField;
+import com.crosswalkdata.helix.dataservices.catalog.PublishException;
+import com.crosswalkdata.helix.dataservices.catalog.Publisher;
+import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
+import com.crosswalkdata.helix.dataservices.catalog.ServiceDefinition;
+import com.crosswalkdata.helix.dataservices.catalog.TypeMapping;
+import com.crosswalkdata.helix.dataservices.engine.QueryContext;
+import com.crosswalkdata.helix.dataservices.engine.QueryHistory;
+import com.crosswalkdata.helix.dataservices.pushdown.KtrGraph;
+import com.crosswalkdata.helix.dataservices.pushdown.LineageAnalyzer;
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Supplier;
+
+/**
+ * Studio Pipelines' side of data services (CWDI-500): an author marks a step as a service, checks its columns and
+ * types, tests SQL on the unpublished draft, publishes it and sees its usage.
+ *
+ * <p>Who may do what:
+ * <ul>
+ *   <li>check and test a draft: "Query data services", write access to the pipeline and the server's Execute
+ *       permission. The draft exists only for that one query: nothing else can see it (design section 10);</li>
+ *   <li>publish and unpublish: "Manage data services" and write access to the pipeline;</li>
+ *   <li>usage: "Manage data services", or the user who published the service.</li>
+ * </ul>
+ * The pipeline is always read as the signed-in user at its latest saved version, and that version is what a publish
+ * pins. The columns come from the author's step, but the push-down analysis comes from the file itself.
+ */
+final class Authoring {
+
+  static final String EXECUTE = "org.pentaho.repository.execute";
+  static final String TEST = "data-service-test";
+  static final int MAX_TEST_ROWS = 100;
+
+  /** What the author sends: the service as the panel shows it. */
+  record Draft(String pipeline, String step, String project, String name, String description,
+               List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
+               Map<String, List<String>> sourceFields, ServiceDefinition.Cache cache) {}
+
+  /** The checked draft: its definition, where it would be written, and what the author should know. */
+  record Checked(ServiceDefinition definition, String path, List<String> warnings, boolean replaces) {}
+
+  /** Runs a query on a draft (the engine). */
+  interface Runner {
+    TestRun run(ServiceCatalog.Entry draft, String sql, String user, int maxRows, Duration timeout);
+  }
+
+  /** One test query's result: rows (at most the asked number), the plan and the numbers. */
+  record TestRun(String outcome, String message, List<String> columns, List<String> types, List<List<Object>> rows,
+                 boolean more, String explain, long planMillis, long queueMillis, long runMillis, long rowsRead,
+                 long rowsReturned, List<QueryHistory.Scan> scans) {}
+
+  /** Usage of a published service over some days (CWDI-500 Usage tab). */
+  record Usage(String service, int days, long queries, Map<String, Long> perDay, Long p50Millis, Long p95Millis,
+               Double cacheHitRate, List<Map<String, Object>> topCallers, Map<String, Long> errors,
+               List<Map<String, Object>> recentErrors) {}
+
+  /** Refused, with an HTTP status and a Helix code. */
+  static final class Refused extends RuntimeException {
+    final int status;
+    final String code;
+
+    Refused(int status, String code, String message) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  private final HelixServer server;
+  private final ServiceCatalog catalog;
+  private final DefinitionStore store;
+  private final Runner runner;
+  private final Supplier<QueryHistory> history;
+  private final Runnable afterChange;
+  private final Clock clock;
+
+  Authoring(HelixServer server, ServiceCatalog catalog, DefinitionStore store, Runner runner,
+            Supplier<QueryHistory> history, Runnable afterChange, Clock clock) {
+    this.server = server;
+    this.catalog = catalog;
+    this.store = store;
+    this.runner = runner;
+    this.history = history;
+    this.afterChange = afterChange;
+    this.clock = clock;
+  }
+
+  /** What the panel may offer this user. */
+  Map<String, Object> status() {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("mayTest", server.isAllowed(PlatformAccess.QUERY) && server.isAllowed(EXECUTE));
+    m.put("mayPublish", server.isAllowed(PlatformAccess.ADMIN));
+    m.put("projects", catalog.projects().names());
+    m.put("defaultProject", catalog.projects().names().isEmpty() ? "main" : catalog.projects().names().get(0));
+    m.put("maxTestRows", MAX_TEST_ROWS);
+    return m;
+  }
+
+  /** The services published from a pipeline, for the step badges; only for users who may read the pipeline. */
+  List<Map<String, Object>> servicesOf(String pipeline) throws IOException {
+    if (server.pipelineFile(pipeline).isEmpty()) throw notFound(pipeline);
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (ServiceCatalog.Entry e : catalog.list(null, null, x -> x.definition().pipeline().path().equals(pipeline))) {
+      Map<String, Object> m = DataServicesAdminResource.service(e);
+      m.put("columnTypes", e.definition().columns().stream().map(c -> Map.of("name", c.name(),
+          "type", c.type().toString(), "nullable", c.nullable())).toList());
+      out.add(m);
+    }
+    out.sort(Comparator.comparing(m -> String.valueOf(m.get("name")), String.CASE_INSENSITIVE_ORDER));
+    return out;
+  }
+
+  /** Checks a draft: columns and SQL types, the push-down analysis and its warnings. Writes nothing. */
+  Checked check(Draft d) throws IOException {
+    requireAuthor(d.pipeline());
+    return prepare(d);
+  }
+
+  /** Runs SQL on the draft, as the author, never shared with anyone. Audited without values. */
+  TestRun test(Draft d, String sql, int maxRows) throws IOException {
+    requireAuthor(d.pipeline());
+    if (!server.isAllowed(PlatformAccess.QUERY) || !server.isAllowed(EXECUTE)) {
+      throw new Refused(403, "HDS-PERMISSION", "testing a data service needs the \"Query data services\" and "
+          + "\"Execute\" permissions");
+    }
+    if (sql == null || sql.isBlank()) throw new Refused(400, "HDS-SQL", "the test needs a query");
+    if (sql.length() > 100_000) throw new Refused(400, "HDS-SQL", "the query is longer than 100,000 characters");
+    Checked c = prepare(d);
+    ServiceCatalog.Entry draft = new ServiceCatalog.Entry(c.path(), QueryContext.DRAFT_STAMP + server.currentUser(),
+        c.definition());
+    int rows = Math.max(1, Math.min(MAX_TEST_ROWS, maxRows <= 0 ? MAX_TEST_ROWS : maxRows));
+    TestRun r = runner.run(draft, sql, server.currentUser(), rows, Duration.ofSeconds(120));
+    server.audit(TEST, "OK".equals(r.outcome()) ? HelixServer.AuditOutcome.OK : HelixServer.AuditOutcome.FAILED,
+        server.currentUser(), c.definition().qualifiedName() + "@" + c.definition().pipeline().version() + " (draft)",
+        "outcome=" + r.outcome() + " rows=" + r.rowsReturned() + " ms=" + r.runMillis() + " sql="
+            + com.crosswalkdata.helix.dataservices.engine.HistoryRedaction.sqlHash(sql));
+    return r;
+  }
+
+  /**
+   * Publishes the draft at the pipeline's latest saved version. Without {@code confirm} nothing is written and the
+   * warnings come back for the author to read first.
+   */
+  Map<String, Object> publish(Draft d, boolean confirm) throws IOException {
+    requireAuthor(d.pipeline());
+    if (!server.isAllowed(PlatformAccess.ADMIN)) {
+      throw new Refused(403, "HDS-PERMISSION", "publishing needs the \"Manage data services\" permission");
+    }
+    Checked c = prepare(d);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("service", c.definition().qualifiedName());
+    out.put("version", c.definition().pipeline().version());
+    out.put("definition", c.path());
+    out.put("replaces", c.replaces());
+    out.put("warnings", c.warnings());
+    if (!confirm) {
+      out.put("published", false);
+      return out;
+    }
+    Publisher publisher = new Publisher(store, catalog, clock);
+    String user = server.currentUser();
+    try {
+      PublishAudit.as(user, () -> publisher.publish(request(d, c.definition().pipeline().version(), user,
+          c.definition().lineage(), c.definition().sources())));
+    } catch (PublishException e) {
+      throw new Refused(409, e.code(), e.getMessage());
+    }
+    afterChange.run();
+    out.put("published", true);
+    return out;
+  }
+
+  /** Unpublishes a service of a pipeline the user may change. */
+  void unpublish(String project, String name) {
+    if (!server.isAllowed(PlatformAccess.ADMIN)) {
+      throw new Refused(403, "HDS-PERMISSION", "unpublishing needs the \"Manage data services\" permission");
+    }
+    ServiceCatalog.Entry e = catalog.get(project, name).orElseThrow(() ->
+        new Refused(404, "HDS-NOT-FOUND", "no published service " + project + "." + name));
+    if (!server.mayWrite(e.definition().pipeline().path())) {
+      throw new Refused(403, "HDS-PERMISSION", "you may not change the pipeline " + e.definition().pipeline().path());
+    }
+    Publisher publisher = new Publisher(store, catalog, clock);
+    PublishAudit.as(server.currentUser(), () -> publisher.unpublish(project, name));
+    afterChange.run();
+  }
+
+  /** Usage from the query history: never values, which the history doesn't keep. */
+  Usage usage(String project, String name, int days) {
+    ServiceCatalog.Entry e = catalog.get(project, name).orElseThrow(() ->
+        new Refused(404, "HDS-NOT-FOUND", "no published service " + project + "." + name));
+    String user = server.currentUser();
+    if (!server.isAllowed(PlatformAccess.ADMIN) && (user == null || !user.equals(e.definition().publishedBy()))) {
+      throw new Refused(403, "HDS-PERMISSION", "usage is for the service's publisher and \"Manage data services\"");
+    }
+    int d = Math.max(1, Math.min(90, days));
+    String service = e.definition().qualifiedName();
+    QueryHistory h = history.get();
+    Instant to = clock.instant();
+    List<QueryHistory.Entry> entries = h == null ? List.of()
+        : h.read(to.minus(Duration.ofDays(d)), to, null, 100_000).stream()
+            .filter(x -> x.scans().stream().anyMatch(s -> s.service().equalsIgnoreCase(service))).toList();
+    Map<String, Long> perDay = new TreeMap<>();
+    for (int i = d - 1; i >= 0; i--) perDay.put(LocalDate.ofInstant(to, ZoneOffset.UTC).minusDays(i).toString(), 0L);
+    Map<String, Long> callers = new LinkedHashMap<>();
+    Map<String, Long> callerErrors = new LinkedHashMap<>();
+    Map<String, Long> errors = new TreeMap<>();
+    List<Long> times = new ArrayList<>();
+    List<Map<String, Object>> recent = new ArrayList<>();
+    for (QueryHistory.Entry x : entries) {
+      perDay.merge(LocalDate.ofInstant(x.started(), ZoneOffset.UTC).toString(), 1L, Long::sum);
+      callers.merge(String.valueOf(x.user()), 1L, Long::sum);
+      if ("OK".equals(x.outcome())) {
+        times.add(x.millis());
+      } else {
+        errors.merge(x.outcome(), 1L, Long::sum);
+        callerErrors.merge(String.valueOf(x.user()), 1L, Long::sum);
+        if (recent.size() < 10) {
+          Map<String, Object> r = new LinkedHashMap<>();
+          r.put("started", x.started().toString());
+          r.put("user", x.user());
+          r.put("outcome", x.outcome());
+          r.put("message", x.message());
+          recent.add(r);
+        }
+      }
+    }
+    times.sort(Long::compare);
+    List<Map<String, Object>> top = callers.entrySet().stream()
+        .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(10)
+        .map(c -> Map.<String, Object>of("user", c.getKey(), "queries", c.getValue(),
+            "errors", callerErrors.getOrDefault(c.getKey(), 0L)))
+        .toList();
+    return new Usage(service, d, entries.size(), perDay, percentile(times, 50), percentile(times, 95), null, top,
+        errors, recent);
+  }
+
+  static Long percentile(List<Long> sorted, int p) {
+    if (sorted.isEmpty()) return null;
+    int i = (int) Math.ceil(p / 100.0 * sorted.size()) - 1;
+    return sorted.get(Math.max(0, Math.min(sorted.size() - 1, i)));
+  }
+
+  // ------------------------------------------------------------------ the draft
+
+  private void requireAuthor(String pipeline) throws IOException {
+    if (pipeline == null || !pipeline.startsWith("/")) throw new Refused(400, "HDS-PIPELINE", "which pipeline?");
+    if (server.pipelineFile(pipeline).isEmpty()) throw notFound(pipeline);
+    if (!server.mayWrite(pipeline)) {
+      throw new Refused(403, "HDS-PERMISSION", "you may not change the pipeline " + pipeline);
+    }
+  }
+
+  private Checked prepare(Draft d) throws IOException {
+    HelixServer.PipelineFile file = server.pipelineFile(d.pipeline()).orElseThrow(() -> notFound(d.pipeline()));
+    if (file.version() == null) throw new Refused(409, "HDS-PIPELINE", "the pipeline has no saved version yet");
+    if (d.fields() == null || d.fields().isEmpty()) throw new Refused(400, "HDS-COLUMNS", "the step has no fields");
+    List<String> warnings = new ArrayList<>();
+    List<ServiceDefinition.Lineage> lineage = List.of();
+    List<ServiceDefinition.SourcePlan> sources = List.of();
+    try {
+      LineageAnalyzer.Result a = LineageAnalyzer.analyse(
+          KtrGraph.read(file.content(), d.sourceFields() == null ? Map.of() : d.sourceFields()), d.step(),
+          d.fields().stream().map(PipelineField::name).toList());
+      lineage = a.lineage();
+      sources = a.sources();
+      warnings.addAll(a.warnings());
+    } catch (IllegalArgumentException e) {
+      throw new Refused(400, "HDS-STEP", "the saved pipeline has " + e.getMessage()
+          + "; save the pipeline before testing or publishing");
+    } catch (IOException e) {
+      warnings.add("Nothing is pushed down: the pipeline file could not be analysed (" + e.getMessage() + ").");
+    }
+    Publisher.Result r;
+    try {
+      r = new Publisher(store, catalog, clock).prepare(request(d, file.version(), server.currentUser(), lineage,
+          sources));
+    } catch (PublishException e) {
+      throw new Refused(400, e.code(), e.getMessage());
+    }
+    List<String> all = new ArrayList<>(r.warnings());
+    for (String w : warnings) if (!all.contains(w)) all.add(w);
+    boolean replaces = catalog.get(r.definition().project(), r.definition().name()).isPresent();
+    return new Checked(r.definition(), r.path(), List.copyOf(all), replaces);
+  }
+
+  private static Publisher.Request request(Draft d, String version, String user,
+                                           List<ServiceDefinition.Lineage> lineage,
+                                           List<ServiceDefinition.SourcePlan> sources) {
+    return new Publisher.Request(d.project(), d.name(), d.description(), d.pipeline(), version, d.step(), d.fields(),
+        d.declared() == null ? Map.of() : d.declared(), List.of(), lineage, d.cache(), user,
+        sources == null || sources.isEmpty() ? null : sources, null);
+  }
+
+  private static Refused notFound(String pipeline) {
+    return new Refused(404, "HDS-PIPELINE", "there is no pipeline " + pipeline + ", or you may not read it");
+  }
+
+  static String lower(String s) {
+    return s == null ? null : s.toLowerCase(Locale.ROOT);
+  }
+}
