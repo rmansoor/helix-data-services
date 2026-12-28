@@ -107,6 +107,30 @@ class AuditAndPermissionsTest {
   }
 
   @Test
+  void withTheCacheOnPublishesAreStillAuditedAndDropTheServicesEntries() throws Exception {
+    try (var allocator = new org.apache.arrow.memory.RootAllocator()) {
+      var cache = new com.crosswalkdata.helix.dataservices.engine.ResultCache(
+          new DataServicesAdminResourceTest.ThreeRows(),
+          com.crosswalkdata.helix.dataservices.engine.ResultCache.Settings.defaults(dir.resolve("cache")), allocator,
+          java.time.Clock.systemUTC());
+      catalog.onChange(DataServicesRuntime.changes(new PublishAudit(server), cache));
+      AccessAndSignInTest.publish(publisher, "returns", "/public/sales/returns.hpl");
+      DataServicesAdminResourceTest.scan(cache, catalog, allocator, "returns");
+      DataServicesAdminResourceTest.scan(cache, catalog, allocator, "orders");
+      assertEquals(2, cache.stats().entries());
+      server.audits.clear();
+      AccessAndSignInTest.publish(publisher, "returns", "/public/sales/returns.hpl");
+      assertEquals(1, cache.stats().entries(), "returns' entry went, orders' stayed");
+      assertTrue(server.audits.get(0).startsWith("data-service-publish OK admin | sales.returns@1 | republished"),
+          String.valueOf(server.audits));
+      publisher.unpublish("sales", "orders");
+      assertEquals(0, cache.stats().entries());
+      assertTrue(server.audits.get(1).startsWith("data-service-unpublish OK"), String.valueOf(server.audits));
+      cache.close();
+    }
+  }
+
+  @Test
   void publishRepublishAndUnpublishAreAudited() {
     server.audits.clear();
     AccessAndSignInTest.publish(publisher, "returns", "/public/sales/returns.hpl");
