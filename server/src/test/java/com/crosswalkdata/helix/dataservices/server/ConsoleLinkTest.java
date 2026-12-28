@@ -25,8 +25,7 @@ class ConsoleLinkTest {
     var f = DocumentBuilderFactory.newInstance();
     f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
     var doc = f.newDocumentBuilder().parse(PLUGIN.resolve("plugin.xml").toFile());
-    Element overlay = (Element) doc.getElementsByTagName("overlay").item(0);
-    assertEquals("helix.console.helix-data-services", overlay.getAttribute("id"));
+    Element overlay = overlay(doc, "helix.console.helix-data-services");
     assertEquals("content/helix-data-services/resources/messages", overlay.getAttribute("resourcebundle"));
     Element link = (Element) overlay.getElementsByTagName("user-link").item(0);
     assertEquals("${console.connect}", link.getAttribute("label"));
@@ -37,6 +36,30 @@ class ConsoleLinkTest {
     assertEquals("resources", staticPath.getAttribute("localFolder"));
   }
 
+  static Element overlay(org.w3c.dom.Document doc, String id) {
+    var all = doc.getElementsByTagName("overlay");
+    for (int i = 0; i < all.getLength(); i++) {
+      Element e = (Element) all.item(i);
+      if (id.equals(e.getAttribute("id"))) return e;
+    }
+    throw new AssertionError("no overlay " + id);
+  }
+
+  /** CWDI-501: Administration > Data services, the plugin's own page. */
+  @Test
+  void pluginXmlDeclaresTheAdminPanel() throws Exception {
+    var f = DocumentBuilderFactory.newInstance();
+    f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+    var doc = f.newDocumentBuilder().parse(PLUGIN.resolve("plugin.xml").toFile());
+    Element overlay = overlay(doc, "admin.perspective.overlay.helix-data-services");
+    Element item = (Element) overlay.getElementsByTagName("treeitem").item(0);
+    assertEquals("mantleXulHandler.loadAdminContent('helix-data-services', "
+        + "'content/helix-data-services/resources/web/admin.html')", item.getAttribute("command"));
+    assertEquals("${admin.label}", ((Element) overlay.getElementsByTagName("treecell").item(0)).getAttribute("label"));
+    assertTrue(Files.isRegularFile(PLUGIN.resolve("resources/web/admin.html")));
+    assertTrue(Files.isRegularFile(PLUGIN.resolve("resources/web/admin.js")));
+  }
+
   @Test
   void theLabelExistsInEveryConsoleLanguage() throws Exception {
     for (String suffix : List.of("", "_es", "_de", "_zh", "_fr")) {
@@ -45,8 +68,10 @@ class ConsoleLinkTest {
       try (Reader r = Files.newBufferedReader(file, StandardCharsets.ISO_8859_1)) {
         p.load(r);
       }
-      String label = p.getProperty("console.connect");
-      assertTrue(label != null && !label.isBlank(), file + " has no console.connect");
+      for (String key : List.of("console.connect", "admin.label")) {
+        String label = p.getProperty(key);
+        assertTrue(label != null && !label.isBlank(), file + " has no " + key);
+      }
       assertTrue(Files.readString(file, StandardCharsets.ISO_8859_1).chars().allMatch(c -> c < 128),
           file + " must be ASCII (\\u escapes)");
     }

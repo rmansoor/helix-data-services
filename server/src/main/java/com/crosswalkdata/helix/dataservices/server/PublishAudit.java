@@ -14,6 +14,20 @@ final class PublishAudit implements ServiceCatalog.ChangeListener {
   static final String UNPUBLISH = "data-service-unpublish";
 
   private final HelixServer server;
+  /** Who is changing the catalog on this thread, when the plugin itself does it for a user (an admin's unpublish). */
+  private static final ThreadLocal<String> ACTOR = new ThreadLocal<>();
+
+  /** Runs a change the plugin makes for {@code user}, so its audit line names them. */
+  static void as(String user, Runnable change) {
+    String before = ACTOR.get();
+    ACTOR.set(user);
+    try {
+      change.run();
+    } finally {
+      if (before == null) ACTOR.remove();
+      else ACTOR.set(before);
+    }
+  }
 
   PublishAudit(HelixServer server) {
     this.server = server;
@@ -28,7 +42,9 @@ final class PublishAudit implements ServiceCatalog.ChangeListener {
       case REPUBLISHED -> "republished from " + d.pipeline().path() + ", step " + d.step() + "; definition " + e.path();
       case UNPUBLISHED -> "unpublished; definition " + e.path() + " is gone";
     };
-    String actor = change == ServiceCatalog.Change.UNPUBLISHED || d.publishedBy() == null ? "system" : d.publishedBy();
+    String acting = ACTOR.get();
+    String actor = acting != null ? acting
+        : change == ServiceCatalog.Change.UNPUBLISHED || d.publishedBy() == null ? "system" : d.publishedBy();
     server.audit(change == ServiceCatalog.Change.UNPUBLISHED ? UNPUBLISH : PUBLISH, HelixServer.AuditOutcome.OK, actor,
         target, detail);
   }

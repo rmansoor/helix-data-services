@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data services</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <!-- Helix Data Services administration (CWDI-501): shown in the console as Administration > Data services. -->
+  <header>
+    <h1 data-t="title">Data services</h1>
+    <p id="state" role="status"></p>
+  </header>
+  <nav role="tablist" aria-label="Data services">
+    <button role="tab" id="tab-services" aria-controls="services" aria-selected="true" data-t="services">Services</button>
+    <button role="tab" id="tab-queries" aria-controls="queries" aria-selected="false" data-t="queries">Running queries</button>
+    <button role="tab" id="tab-history" aria-controls="history" aria-selected="false" data-t="history">History</button>
+    <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" data-t="settings">Settings</button>
+  </nav>
+  <main>
+    <section role="tabpanel" id="services" aria-labelledby="tab-services"></section>
+    <section role="tabpanel" id="queries" aria-labelledby="tab-queries" hidden></section>
+    <section role="tabpanel" id="history" aria-labelledby="tab-history" hidden>
+      <form id="history-filter">
+        <label><span data-t="user">User</span> <input name="user" autocomplete="off"></label>
+        <label><span data-t="service">Service</span> <input name="service" placeholder="project.name" autocomplete="off"></label>
+        <label><span data-t="outcome">Outcome</span>
+          <select name="outcome">
+            <option value="" data-t="all">All</option>
+            <option value="OK">OK</option>
+            <option value="errors" data-t="errors">Errors</option>
+          </select>
+        </label>
+        <label><span data-t="hours">Hours</span> <input name="hours" type="number" min="1" max="8784" value="24"></label>
+        <button type="submit" data-t="show">Show</button>
+      </form>
+      <div id="history-list"></div>
+    </section>
+    <section role="tabpanel" id="settings" aria-labelledby="tab-settings" hidden></section>
+  </main>
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -100,6 +100,12 @@ final class PentahoHelixServer implements HelixServer {
   }
 
   @Override
+  public String currentUser() {
+    IPentahoSession session = PentahoSessionHolder.getSession();
+    return session == null ? null : session.getName();
+  }
+
+  @Override
   public void audit(String type, AuditOutcome outcome, String actor, String target, String detail) {
     try {
       org.pentaho.platform.api.audit.IAuditLog log = PentahoSystem.get(org.pentaho.platform.api.audit.IAuditLog.class);

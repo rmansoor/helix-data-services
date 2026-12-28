@@ -51,6 +51,11 @@ public final class RunningQuery implements AutoCloseable {
   private ArrowReader result;
   private boolean failedInExecutor;
   private boolean closed;
+  /** Told once when the query is closed (the engine's list of running queries). */
+  volatile Runnable onClosed;
+  /** Who runs it and since when, for the list of running queries (CWDI-501). */
+  volatile String user;
+  final java.time.Instant started = java.time.Instant.now();
   /** Not {@code this}: result() holds this monitor while the executor runs, and cancel must not wait for it. */
   private final Object stopLock = new Object();
 
@@ -179,6 +184,25 @@ public final class RunningQuery implements AutoCloseable {
         : new EngineException(code, "the query was cancelled", cause);
   }
 
+  /**
+   * What the administrators' list shows of a running query (CWDI-501): never values, so the SQL has its literals as
+   * {@code ?}.
+   */
+  public record Live(long id, String user, java.time.Instant started, List<String> services, String phase,
+                     long rowsRead, long spillBytes, String sql) {}
+
+  public Live live() {
+    List<String> services = plan.scans().stream().map(sp -> sp.service().definition().qualifiedName()).toList();
+    long read = 0;
+    boolean allFinished = !scans.isEmpty();
+    for (ServiceScan s : scans.values()) {
+      read += s.stats().rowsRead.get();
+      allFinished &= s.stats().finished;
+    }
+    String phase = stopCode != null ? "stopping" : allFinished ? "sending" : "scanning";
+    return new Live(id, user, started, services, phase, read, maxSpillBytes.get(), HistoryRedaction.sql(plan.sql()));
+  }
+
   /** Cancels the query: every scan stops at its source and the executor is interrupted. */
   public void cancel() {
     stop("HDS-CANCELLED");
@@ -267,6 +291,8 @@ public final class RunningQuery implements AutoCloseable {
       if (closed) return;
       closed = true;
     }
+    Runnable told = onClosed;
+    if (told != null) told.run();
     if (timeoutTask != null) timeoutTask.cancel(false);
     if (spillMonitor != null) spillMonitor.cancel(false);
     for (AutoCloseable c : List.<AutoCloseable>of(

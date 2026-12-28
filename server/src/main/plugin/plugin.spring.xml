@@ -7,5 +7,7 @@
 
   <bean id="api" class="org.pentaho.platform.web.servlet.JAXRSPluginServlet"/>
   <bean class="com.crosswalkdata.helix.dataservices.server.DataServicesResource"/>
+  <!-- Administration > Data services (CWDI-501); the manifest guards /admin with "Manage data services" -->
+  <bean class="com.crosswalkdata.helix.dataservices.server.DataServicesAdminResource"/>
 
 </beans>

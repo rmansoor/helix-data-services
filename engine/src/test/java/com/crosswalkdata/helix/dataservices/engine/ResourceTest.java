@@ -102,6 +102,40 @@ class ResourceTest {
     rq.close();
   }
 
+  /** CWDI-501: administrators see running queries without values, and cancel one by its id. */
+  @Test
+  void runningQueriesAreListedAndCancelledById() throws Exception {
+    fx.data.put("orders", GeneratedData.orders(50_000_000).throttle(20));
+    RunningQuery rq = engine.execute(plan("SELECT region, COUNT(*) AS n FROM orders WHERE region <> 'Secret' "
+        + "GROUP BY region"), List.of(), allocator, Duration.ZERO, 0, "ann");
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Thread reader = new Thread(() -> {
+      try {
+        Fixture.read(rq.result());
+      } catch (Throwable e) {
+        failure.set(e);
+      }
+    });
+    reader.start();
+    Thread.sleep(300);
+    List<RunningQuery.Live> live = engine.live();
+    assertEquals(1, live.size());
+    RunningQuery.Live q = live.get(0);
+    assertEquals(rq.id, q.id());
+    assertEquals("ann", q.user());
+    assertEquals(List.of("main.orders"), q.services());
+    assertEquals("scanning", q.phase());
+    assertFalse(q.sql().contains("Secret"), q.sql());
+    assertTrue(q.sql().contains("'?'"), q.sql());
+
+    assertTrue(engine.cancel(424242).isEmpty(), "no such query");
+    assertEquals(rq.id, engine.cancel(rq.id).orElseThrow().id());
+    reader.join(10_000);
+    assertEquals("HDS-CANCELLED", rq.translate(failure.get()).code());
+    rq.close();
+    assertTrue(engine.live().isEmpty(), "a closed query leaves the list");
+  }
+
   @Test
   void timeout() throws Exception {
     fx.data.put("orders", GeneratedData.orders(50_000_000).throttle(20));

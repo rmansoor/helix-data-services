@@ -34,7 +34,8 @@ final class FakeServer implements HelixServer {
     this.files = new FileSystemDefinitionStore(repository);
   }
 
-  String currentUser() {
+  @Override
+  public String currentUser() {
     return current.get();
   }
 
