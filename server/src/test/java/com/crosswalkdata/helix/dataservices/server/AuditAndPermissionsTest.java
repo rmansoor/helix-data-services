@@ -93,6 +93,19 @@ class AuditAndPermissionsTest {
         + "refused: no Query data services permission"), server.audits.toString());
   }
 
+  /** As the server's own sign-in page: the name as typed, never the password. */
+  @Test
+  void aWrongPasswordIsAuditedWithoutThePassword() {
+    server.audits.clear();
+    assertTrue(signIn.password("power", "not-it", "10.0.0.8").isEmpty());
+    assertTrue(signIn.password("nobody", "guess", "10.0.0.8").isEmpty());
+    assertEquals(List.of(
+        "data-service-access REFUSED power | data services | sign-in from 10.0.0.8 refused: wrong name or password",
+        "data-service-access REFUSED nobody | data services | sign-in from 10.0.0.8 refused: wrong name or password"),
+        server.audits);
+    assertTrue(server.audits.stream().noneMatch(a -> a.contains("not-it") || a.contains("guess")));
+  }
+
   @Test
   void publishRepublishAndUnpublishAreAudited() {
     server.audits.clear();

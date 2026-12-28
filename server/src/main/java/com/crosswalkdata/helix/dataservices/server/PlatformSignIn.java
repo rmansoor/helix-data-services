@@ -49,11 +49,18 @@ final class PlatformSignIn implements SignIn {
       LOG.log(Level.WARNING, "Data services sign-in check failed: {0}", e.getClass().getName());
       return Optional.empty();
     }
-    if (signedIn.isEmpty()) return Optional.empty();
+    if (signedIn.isEmpty()) {
+      // like the server's own sign-in refusals: the name as typed, never the password
+      server.audit(ACCESS, HelixServer.AuditOutcome.REFUSED, user, "data services",
+          "sign-in from " + address + " refused: wrong name or password");
+      return Optional.empty();
+    }
     HelixServer.SignedIn s = signedIn.get();
     if (s.scoped()) {
       LOG.log(Level.WARNING, "Data services sign-in refused for ''{0}'' from {1}: the API token is limited to other "
           + "uses", new Object[] {s.user(), address});
+      server.audit(ACCESS, HelixServer.AuditOutcome.REFUSED, s.user(), "data services",
+          "sign-in from " + address + " refused: the API token is limited to other uses");
       return Optional.empty();
     }
     if (!access.mayQuery(s.user())) {
