@@ -12,7 +12,7 @@
       services: { one: '{0} service', other: '{0} services' },
       name: 'Service', owner: 'Owner', version: 'Version', pipeline: 'Pipeline', status: 'Status', actions: 'Actions',
       published: 'published', sharing: 'Sharing', unpublish: 'Unpublish', clearCache: 'Clear cache',
-      noCache: 'No result cache yet', noServices: 'No services are published.', problems: 'Definitions not offered',
+      allServices: 'all services', cache: 'Result cache', cacheOff: 'The result cache is off (cache.enabled=false).', cacheEmpty: 'Nothing is cached.', cacheHolds: '{0} cached scans', confirmClear: 'Clear the result cache of {0}? The next queries read the pipelines again.', cacheLine: '{0} cached scans, {1} of {2}. Since the start: {3} answered from the cache, {4} read from the pipeline, {5} evicted, {6} too big to keep.', noServices: 'No services are published.', problems: 'Definitions not offered',
       confirmUnpublish: 'Unpublish {0}? Its definition file is deleted; the pipeline stays.',
       id: 'Query', started: 'Started', phase: 'Phase', rows: 'Rows read', sql: 'SQL (values hidden)', cancel: 'Cancel',
       noQueries: 'No queries are running.', confirmCancel: 'Cancel query {0} of {1}?',
@@ -26,7 +26,7 @@
       services: { one: '{0} Dienst', other: '{0} Dienste' },
       name: 'Dienst', owner: 'Eigentümer', version: 'Version', pipeline: 'Pipeline', status: 'Status', actions: 'Aktionen',
       published: 'veröffentlicht', sharing: 'Freigabe', unpublish: 'Veröffentlichung aufheben', clearCache: 'Cache leeren',
-      noCache: 'Noch kein Ergebnis-Cache', noServices: 'Es sind keine Dienste veröffentlicht.', problems: 'Nicht angebotene Definitionen',
+      allServices: 'allen Diensten', cache: 'Ergebnis-Cache', cacheOff: 'Der Ergebnis-Cache ist aus (cache.enabled=false).', cacheEmpty: 'Nichts im Cache.', cacheHolds: '{0} Scans im Cache', confirmClear: 'Ergebnis-Cache von {0} leeren? Die nächsten Abfragen lesen die Pipelines erneut.', cacheLine: '{0} Scans im Cache, {1} von {2}. Seit dem Start: {3} aus dem Cache beantwortet, {4} aus der Pipeline gelesen, {5} verdrängt, {6} zu groß zum Behalten.', noServices: 'Es sind keine Dienste veröffentlicht.', problems: 'Nicht angebotene Definitionen',
       confirmUnpublish: '{0} nicht mehr veröffentlichen? Die Definitionsdatei wird gelöscht, die Pipeline bleibt.',
       id: 'Abfrage', started: 'Gestartet', phase: 'Phase', rows: 'Gelesene Zeilen', sql: 'SQL (Werte verborgen)', cancel: 'Abbrechen',
       noQueries: 'Es laufen keine Abfragen.', confirmCancel: 'Abfrage {0} von {1} abbrechen?',
@@ -40,7 +40,7 @@
       services: { one: '{0} servicio', other: '{0} servicios' },
       name: 'Servicio', owner: 'Propietario', version: 'Versión', pipeline: 'Pipeline', status: 'Estado', actions: 'Acciones',
       published: 'publicado', sharing: 'Compartir', unpublish: 'Retirar', clearCache: 'Vaciar caché',
-      noCache: 'Aún no hay caché de resultados', noServices: 'No hay servicios publicados.', problems: 'Definiciones no ofrecidas',
+      allServices: 'todos los servicios', cache: 'Caché de resultados', cacheOff: 'La caché de resultados está desactivada (cache.enabled=false).', cacheEmpty: 'No hay nada en caché.', cacheHolds: '{0} lecturas en caché', confirmClear: '¿Vaciar la caché de resultados de {0}? Las próximas consultas volverán a leer las pipelines.', cacheLine: '{0} lecturas en caché, {1} de {2}. Desde el inicio: {3} respondidas desde la caché, {4} leídas de la pipeline, {5} desalojadas, {6} demasiado grandes para guardarlas.', noServices: 'No hay servicios publicados.', problems: 'Definiciones no ofrecidas',
       confirmUnpublish: '¿Retirar {0}? Se borra su archivo de definición; el pipeline se conserva.',
       id: 'Consulta', started: 'Inicio', phase: 'Fase', rows: 'Filas leídas', sql: 'SQL (valores ocultos)', cancel: 'Cancelar',
       noQueries: 'No hay consultas en curso.', confirmCancel: '¿Cancelar la consulta {0} de {1}?',
@@ -54,7 +54,7 @@
       services: { one: '{0} service', other: '{0} services' },
       name: 'Service', owner: 'Propriétaire', version: 'Version', pipeline: 'Pipeline', status: 'État', actions: 'Actions',
       published: 'publié', sharing: 'Partage', unpublish: 'Dépublier', clearCache: 'Vider le cache',
-      noCache: 'Pas encore de cache de résultats', noServices: 'Aucun service n’est publié.', problems: 'Définitions non proposées',
+      allServices: 'tous les services', cache: 'Cache de résultats', cacheOff: 'Le cache de résultats est désactivé (cache.enabled=false).', cacheEmpty: 'Rien n’est en cache.', cacheHolds: '{0} lectures en cache', confirmClear: 'Vider le cache de résultats de {0} ? Les prochaines requêtes reliront les pipelines.', cacheLine: '{0} lectures en cache, {1} sur {2}. Depuis le démarrage : {3} servies par le cache, {4} lues dans la pipeline, {5} évincées, {6} trop grandes pour être gardées.', noServices: 'Aucun service n’est publié.', problems: 'Définitions non proposées',
       confirmUnpublish: 'Dépublier {0} ? Son fichier de définition est supprimé ; le pipeline reste.',
       id: 'Requête', started: 'Début', phase: 'Phase', rows: 'Lignes lues', sql: 'SQL (valeurs masquées)', cancel: 'Annuler',
       noQueries: 'Aucune requête en cours.', confirmCancel: 'Annuler la requête {0} de {1} ?',
@@ -68,7 +68,7 @@
       services: { other: '{0} 个服务' },
       name: '服务', owner: '所有者', version: '版本', pipeline: '管道', status: '状态', actions: '操作',
       published: '已发布', sharing: '共享', unpublish: '取消发布', clearCache: '清除缓存',
-      noCache: '尚无结果缓存', noServices: '没有已发布的服务。', problems: '未提供的定义',
+      allServices: '所有服务', cache: '结果缓存', cacheOff: '结果缓存已关闭（cache.enabled=false）。', cacheEmpty: '缓存中没有内容。', cacheHolds: '缓存了 {0} 次读取', confirmClear: '清除 {0} 的结果缓存？之后的查询将重新读取管道。', cacheLine: '缓存了 {0} 次读取，占用 {1}，上限 {2}。自启动以来：{3} 次由缓存回答，{4} 次从管道读取，{5} 次被淘汰，{6} 次过大未保留。', noServices: '没有已发布的服务。', problems: '未提供的定义',
       confirmUnpublish: '取消发布 {0}？其定义文件将被删除；管道保留。',
       id: '查询', started: '开始时间', phase: '阶段', rows: '已读取行数', sql: 'SQL（值已隐藏）', cancel: '取消',
       noQueries: '没有正在运行的查询。', confirmCancel: '取消 {1} 的查询 {0}？',
@@ -160,15 +160,42 @@
               post('admin/services/unpublish?project=' + encodeURIComponent(s.project) + '&name=' + encodeURIComponent(s.name))
                 .then(load, failed);
             } } }), ' ',
-            el('button', { 'class': 'act', type: 'button', disabled: 'disabled', title: t('noCache'), text: t('clearCache') })
+            cacheButton(o, s.project, s.name, q)
           ])
         ]);
       })));
+    renderCache(o, box);
     if (o.problems && o.problems.length) {
       box.appendChild(el('h2', { text: t('problems') }));
       box.appendChild(el('ul', {}, o.problems.map(function (p) { return el('li', { 'class': 'bad', text: p }); })));
     }
   }
+
+  /** Clear cache for one service (project and name) or all (none); off when the cache is off or holds nothing. */
+  function cacheButton(o, project, name, label) {
+    var c = o.cache || {};
+    var held = !c.available ? null : project ? (c.services || {})[project + '.' + name] : { entries: c.entries };
+    var none = !held || !held.entries;
+    var attrs = { 'class': 'act', type: 'button', text: t('clearCache'),
+      title: !c.available ? t('cacheOff') : none ? t('cacheEmpty') : t('cacheHolds', held.entries) };
+    if (none) attrs.disabled = 'disabled';
+    attrs.on = { click: function () {
+      if (!window.confirm(t('confirmClear', label))) return;
+      post('admin/cache/clear' + (project ? '?project=' + encodeURIComponent(project) + '&name=' + encodeURIComponent(name) : ''))
+        .then(load, failed);
+    } };
+    return el('button', attrs);
+  }
+
+  /** The cache's numbers under the services table. */
+  function renderCache(o, box) {
+    var c = o.cache || {};
+    box.appendChild(el('h2', { text: t('cache') }));
+    if (!c.available) { box.appendChild(el('p', { 'class': 'note', text: t('cacheOff') })); return; }
+    box.appendChild(el('p', {}, [t('cacheLine', c.entries, mb(c.bytes), mb(c.budgetBytes), c.hits + c.shared, c.misses,
+      c.evictions, c.oversize), ' ', cacheButton(o, null, null, t('allServices'))]));
+  }
+  function mb(n) { return (n / 1048576).toLocaleString(L, { maximumFractionDigits: 1 }) + ' MB'; }
 
   function renderQueries(o) {
     var box = document.getElementById('queries');

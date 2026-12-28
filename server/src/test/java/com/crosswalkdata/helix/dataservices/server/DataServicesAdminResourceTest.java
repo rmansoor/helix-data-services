@@ -103,6 +103,108 @@ class DataServicesAdminResourceTest {
     assertTrue(o.get("settings").has("file"));
   }
 
+  /** A source of three empty rows, to fill the cache. */
+  static final class ThreeRows implements com.crosswalkdata.helix.dataservices.engine.ServiceSources {
+    int opens;
+
+    @Override
+    public com.crosswalkdata.helix.dataservices.engine.ServiceScan open(ServiceCatalog.Entry e,
+        com.crosswalkdata.helix.dataservices.pushdown.ScanRequest r, org.apache.arrow.memory.BufferAllocator a) {
+      opens++;
+      var schema = com.crosswalkdata.helix.dataservices.engine.ArrowTypes.sourceSchema(e.definition(), r.columns());
+      var stats = new com.crosswalkdata.helix.dataservices.engine.ServiceScan.Stats();
+      var reader = new org.apache.arrow.vector.ipc.ArrowReader(a) {
+        boolean done;
+        @Override public boolean loadNextBatch() throws java.io.IOException {
+          if (done) { stats.finished = true; return false; }
+          done = true;
+          var root = getVectorSchemaRoot();
+          root.allocateNew();
+          root.setRowCount(3);
+          return true;
+        }
+        @Override public long bytesRead() { return 0; }
+        @Override protected void closeReadSource() { }
+        @Override protected org.apache.arrow.vector.types.pojo.Schema readSchema() { return schema; }
+      };
+      return new com.crosswalkdata.helix.dataservices.engine.ServiceScan() {
+        @Override public org.apache.arrow.vector.ipc.ArrowReader reader() { return reader; }
+        @Override public void cancel() { }
+        @Override public Stats stats() { return stats; }
+        @Override public void close() {
+          try {
+            reader.close();
+          } catch (java.io.IOException ignored) {
+            // nothing to free
+          }
+        }
+      };
+    }
+  }
+
+  /** Runs one scan of {@code name} through the cache, to the end. */
+  static void scan(com.crosswalkdata.helix.dataservices.engine.ResultCache cache, ServiceCatalog catalog,
+                   org.apache.arrow.memory.BufferAllocator a, String name) throws Exception {
+    ServiceCatalog.Entry e = catalog.get("sales", name).orElseThrow();
+    try (var s = cache.open(e, new com.crosswalkdata.helix.dataservices.pushdown.ScanRequest("sales", name,
+        List.of("id"), List.of(), null), a)) {
+      while (s.reader().loadNextBatch()) {
+        // read it all
+      }
+    }
+  }
+
+  @Test
+  void anAdminSeesAndClearsTheCacheAndEachClearIsAudited() throws Exception {
+    try (var allocator = new org.apache.arrow.memory.RootAllocator()) {
+      ThreeRows source = new ThreeRows();
+      var cache = new com.crosswalkdata.helix.dataservices.engine.ResultCache(source,
+          com.crosswalkdata.helix.dataservices.engine.ResultCache.Settings.defaults(dir.resolve("cache")), allocator,
+          Clock.systemUTC());
+      AdminActions admin = new AdminActions(catalog, new RepositoryDefinitionStore(server.repository(), server),
+          new AdminActions.Queries() {
+            @Override public List<RunningQuery.Live> live() { return List.of(); }
+            @Override public Optional<RunningQuery.Live> cancel(long id) { return Optional.empty(); }
+            @Override public int queued() { return 0; }
+          }, () -> null, server, () -> { }, cache);
+      resource = new DataServicesAdminResource(() -> server, () -> admin);
+      scan(cache, catalog, allocator, "orders");
+      scan(cache, catalog, allocator, "orders");
+      scan(cache, catalog, allocator, "targets");
+      assertEquals(2, source.opens, "the second scan of orders came from the cache");
+
+      JsonNode c = json(server.asUser("admin", () -> resource.overview())).get("cache");
+      assertTrue(c.get("available").asBoolean());
+      assertEquals(2, c.get("entries").asInt());
+      assertEquals(1, c.get("hits").asInt());
+      assertEquals(2, c.get("misses").asInt());
+      assertEquals(600, c.get("defaultTtlSeconds").asInt());
+      assertEquals(1, c.get("services").get("sales.orders").get("entries").asInt());
+      assertTrue(c.get("bytes").asLong() > 0);
+
+      assertEquals(403, server.asUser("power", () -> resource.clearCache(null, null)).getStatus());
+      assertEquals(400, server.asUser("admin", () -> resource.clearCache("sales", null)).getStatus());
+      assertTrue(server.audits.isEmpty());
+
+      JsonNode one = json(server.asUser("admin", () -> resource.clearCache("sales", "orders")));
+      assertEquals(1, one.get("entries").asInt());
+      assertTrue(server.audits.get(0).startsWith("data-service-cache-clear OK admin | sales.orders | cleared the "
+          + "result cache: 1 entry, "), server.audits.get(0));
+      JsonNode all = json(server.asUser("admin", () -> resource.clearCache(null, null)));
+      assertEquals(1, all.get("entries").asInt(), "targets was left");
+      assertTrue(server.audits.get(1).startsWith("data-service-cache-clear OK admin | all services | cleared the "
+          + "result cache: 1 entry, "), server.audits.get(1));
+      assertEquals(0, json(server.asUser("admin", () -> resource.overview())).get("cache").get("entries").asInt());
+      cache.close();
+    }
+  }
+
+  @Test
+  void clearingWithTheCacheOffSaysSo() throws Exception {
+    assertEquals(409, server.asUser("admin", () -> resource.clearCache(null, null)).getStatus());
+    assertTrue(server.audits.isEmpty());
+  }
+
   @Test
   void anAdminCancelsAnotherUsersQueryAndItIsAudited() throws Exception {
     JsonNode r = json(server.asUser("admin", () -> resource.cancel(7)));

@@ -78,15 +78,37 @@ Each line goes to the server's audit trail (the Audit page) and to the `data-ser
 
 | Type | When | Target | Detail |
 |---|---|---|---|
-| `data-service-query` | every query, once it ends, including refused and failed ones and those that never got a plan | the services with their pinned pipeline versions | outcome, rows, bytes, time, queue wait, cache, spill, a push-down summary per service and `sql=sha256:…` |
+| `data-service-query` | every query, once it ends, including refused and failed ones and those that never got a plan | the services with their pinned pipeline versions | outcome, rows, bytes, time, queue wait, `cache=` per scan (`hit`, `shared`, `miss`, `off`; `none` without scans), spill, a push-down summary per service and `sql=sha256:…` |
 | `data-service-access` | a sign-in to the SQL endpoint refused for want of Query data services | `data services` | the client address |
 | `data-service-publish` | a service appears or its definition changes, by any route | the service and version | the pipeline, step and definition file |
 | `data-service-unpublish` | a service goes away (unpublished, its file deleted, or its pipeline or step gone) | the service and version | the definition file |
+| `data-service-cache-clear` | an administrator or a service's publisher clears the result cache | the service, or `all services` | entries and bytes dropped |
 
 A query line never holds values or the SQL text: the hash finds the same query again. `ok` is a query that ran,
 `refused` one the server said no to (busy, resources, row limit, access), `failed` one that broke. Who changed a
-definition file or its sharing is in the repository's own audit lines. Cache actions are audited when the result cache
-arrives (design 5.5).
+definition file or its sharing is in the repository's own audit lines.
+
+## Result cache
+
+Design 5.5 (CWDI-497). `ResultCache` sits in front of the scan sources and keeps scans as Arrow IPC stream files in
+the plugin's work folder (`cache/`, emptied at start). It caches scans, not query results: the engine still runs the
+whole query over what the scan returns.
+
+- **Key:** the service, its definition file's stamp and publish time, the scan request after push-down (columns,
+  filters with their values' types, limit) and the parameter values. Values never show anywhere: the key is a hash.
+- **Lookup:** the same key, complete or still filling; else a complete entry of the same service, publish and
+  parameters with every column asked, no filter the query lacks, and no limit (a limited entry answers only the same
+  filters with no bigger limit).
+- **Sharing a fill:** a miss starts one scan, written to the file as it comes. Queries for the same key read the
+  growing file, so ten identical queries at once run the pipeline once.
+- **Never short:** a failed or cancelled scan fails its readers and leaves no file. When the last reader of a filling
+  entry goes, the scan is cancelled at its source.
+- **Bounds:** `cache.budget` (default 2GB) with least recently used entries going first; `cache.maxEntry` (default a
+  quarter of the budget): a bigger scan is still served in full, then dropped and not offered again.
+- **Expiry:** the service's TTL (default `cache.ttlSeconds`, 600), at most `cache.maxTtlSeconds` (86400). A service
+  published with its cache off, and every draft test, reads the pipeline each time.
+- **Invalidation:** publishing again, changing or unpublishing a service drops its entries; so does Clear cache.
+- **Off:** `cache.enabled=false` turns it off for the whole server.
 
 ## Signing in
 
@@ -123,17 +145,21 @@ plugin there is no entry. It needs "Manage data services": the manifest guards t
 
 | Tab | What it does |
 |---|---|
-| Services | every published service with owner, pipeline version, step and status; Sharing opens the definition's folder in Files (the service takes that folder's sharing); Unpublish deletes the definition file, never the pipeline; Clear cache stays disabled until the result cache exists (CWDI-497) |
+| Services | every published service with owner, pipeline version, step and status; Sharing opens the definition's folder in Files (the service takes that folder's sharing); Unpublish deletes the definition file, never the pipeline; Clear cache drops one service's cached scans (off when it has none); under the table, the cache's size, budget and counters, and Clear cache for all services |
 | Running queries | id, user, start, services, phase, rows read and the SQL with every literal as `?`; Cancel stops any user's query |
 | History | the query history filtered by user, service, outcome (OK, errors, or one code) and hours, with the plan and push-down decisions |
 | Settings | the settings in effect, read from `data-services.properties` (the Tray token only as "set"); changed in the file, then a restart; the JDBC driver download |
 
 An administrator's cancel is audited as `data-service-cancel` (actor the administrator, target the services, detail
-the query id and its user); an unpublish from the page as `data-service-unpublish` with the administrator as actor.
+the query id and its user); an unpublish from the page as `data-service-unpublish` with the administrator as actor;
+a cache clear as `data-service-cache-clear`.
 Unsafe calls send the CSRF token when the Helix Security Web plugin asks for one.
 
 API, all under `/plugin/helix-data-services/api/v1/admin`: `GET overview`, `POST services/unpublish?project=&name=`,
-`POST queries/{id}/cancel`, `GET history?user=&service=&outcome=&hours=&limit=`.
+`POST queries/{id}/cancel`, `GET history?user=&service=&outcome=&hours=&limit=`, `POST cache/clear[?project=&name=]`
+(all services without a name; 409 when the cache is off). The overview's `cache` section has `available`, entries,
+bytes, budget, largest entry, hits, shared, misses, bypassed, oversize, evictions, the TTLs and entries and bytes per
+service.
 
 ## Studio Pipelines' data service panel
 
@@ -146,12 +172,13 @@ push-down analysis reads the saved pipeline file itself (`KtrGraph`, plain XML w
 | Call | Needs | What it does |
 |---|---|---|
 | `GET status` | Query data services | what the panel may offer: test, publish, projects |
-| `GET services?pipeline=` | read access to the pipeline | the services published from it, for the step badges |
+| `GET services?pipeline=` | read access to the pipeline | the services published from it, for the step badges, each with its `cache` setting (`enabled`, `ttlSeconds`) |
 | `POST check` | write access to the pipeline | columns with SQL types, lineage, the push-down plan and warnings; writes nothing |
 | `POST test` (`sql`, `maxRows` up to 100) | Query data services, Execute, write access | runs the SQL on the draft, which only this query sees; rows, EXPLAIN, plan/queue/run times, rows read and returned; audited as `data-service-test` with a hash of the SQL |
 | `POST publish` (`confirm`) | Manage data services, write access | without `confirm`: the warnings only; with it: writes the definition, audited as `data-service-publish` |
 | `POST unpublish?project=&name=` | Manage data services, write access to its pipeline | deletes the definition file |
-| `GET usage?project=&name=&days=` | Manage data services, or the service's publisher | queries per day, p50/p95, top callers, errors (the cache hit rate is null until CWDI-497) |
+| `GET usage?project=&name=&days=` | Manage data services, or the service's publisher | queries per day, p50/p95, top callers, errors, and the cache hit rate: scans served from the cache (`hit`, `shared`) over scans it could serve (null when none) |
+| `POST cache/clear?project=&name=` | Manage data services, or the service's publisher | drops the service's cached scans; audited as `data-service-cache-clear` |
 
 A draft is never in the catalog, never in the plan cache and never visible to Flight SQL, JDBC or the REST queries:
 only this path passes it to the engine, for one query (`QueryContext.withDraft`).

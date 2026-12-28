@@ -73,8 +73,60 @@ public class DataServicesAdminResource {
       out.put("queries", a.running());
       out.put("queued", a.queued());
     }
-    out.put("cache", Map.of("available", false, "note", "the result cache is not built yet (design 5.5)"));
+    out.put("cache", cache(a));
     return ok(out);
+  }
+
+  /** The result cache's counters and its entries per service (no values); available=false when it is off. */
+  static Map<String, Object> cache(Administration a) {
+    com.crosswalkdata.helix.dataservices.engine.ResultCache c = a == null ? null : a.cache();
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("available", c != null);
+    if (c == null) return m;
+    var st = c.stats();
+    m.put("entries", st.entries());
+    m.put("bytes", st.bytes());
+    m.put("budgetBytes", st.budgetBytes());
+    m.put("maxEntryBytes", st.maxEntryBytes());
+    m.put("hits", st.hits());
+    m.put("shared", st.shared());
+    m.put("misses", st.misses());
+    m.put("bypassed", st.bypassed());
+    m.put("oversize", st.oversize());
+    m.put("evictions", st.evictions());
+    m.put("defaultTtlSeconds", c.settings().defaultTtl().toSeconds());
+    m.put("maxTtlSeconds", c.settings().maxTtl().toSeconds());
+    Map<String, Map<String, Object>> per = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    for (var e : c.entries(null)) {
+      Map<String, Object> s = per.computeIfAbsent(e.service(), k -> new LinkedHashMap<>(Map.of("entries", 0L,
+          "bytes", 0L)));
+      s.put("entries", (Long) s.get("entries") + 1);
+      s.put("bytes", (Long) s.get("bytes") + e.bytes());
+    }
+    m.put("services", per);
+    return m;
+  }
+
+  /**
+   * Clears the result cache: of one service with {@code project} and {@code name}, of all without. Audited as
+   * {@code data-service-cache-clear} with the administrator and what went (CWDI-497).
+   */
+  @POST
+  @Path("/cache/clear")
+  @Produces(MediaType.APPLICATION_JSON)
+  public Response clearCache(@QueryParam("project") String project, @QueryParam("name") String name)
+      throws IOException {
+    HelixServer s = server.get();
+    if (!s.isAllowed(PlatformAccess.ADMIN)) return forbidden();
+    Administration a = admin.get();
+    if (a == null) return off();
+    if ((project == null) != (name == null)) return bad("give both project and name, or neither for all services");
+    var cleared = a.clearCache(project, name, s.currentUser());
+    if (cleared.isEmpty()) {
+      return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN)
+          .entity("the result cache is off (cache.enabled=false)").build();
+    }
+    return ok(Map.of("entries", cleared.get().entries(), "bytes", cleared.get().bytes()));
   }
 
   /** Unpublishes a service: its definition file is deleted; the pipeline stays. Audited with the administrator. */
@@ -202,7 +254,11 @@ public class DataServicesAdminResource {
       m.put("trayToken", p.trayToken() == null ? "not set" : "set");
       m.put("historyDays", p.historyDays());
       m.put("catalogRefreshSeconds", p.refresh().toSeconds());
-      m.put("adHocTestAccess", "comes with Studio Pipelines (CWDI-500)");
+      m.put("cacheEnabled", p.cacheEnabled());
+      m.put("cacheBudget", PluginSettings.bytes(p.cacheBudget()));
+      m.put("cacheMaxEntry", PluginSettings.bytes(p.cacheMaxEntry()));
+      m.put("cacheTtlSeconds", p.cacheTtl().toSeconds());
+      m.put("cacheMaxTtlSeconds", p.cacheMaxTtl().toSeconds());
     } catch (IOException | RuntimeException e) {
       m.put("error", "the settings file can't be read: " + e.getMessage());
     }

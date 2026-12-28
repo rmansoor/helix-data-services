@@ -36,6 +36,7 @@ import java.util.function.Supplier;
  *       permission. The draft exists only for that one query: nothing else can see it (design section 10);</li>
  *   <li>publish and unpublish: "Manage data services" and write access to the pipeline;</li>
  *   <li>usage: "Manage data services", or the user who published the service.</li>
+ *   <li>clearing the result cache of a service: the same as usage; audited as data-service-cache-clear.</li>
  * </ul>
  * The pipeline is always read as the signed-in user at its latest saved version, and that version is what a publish
  * pins. The columns come from the author's step, but the push-down analysis comes from the file itself.
@@ -88,9 +89,17 @@ final class Authoring {
   private final Supplier<QueryHistory> history;
   private final Runnable afterChange;
   private final Clock clock;
+  private final com.crosswalkdata.helix.dataservices.engine.ResultCache cache;
 
   Authoring(HelixServer server, ServiceCatalog catalog, DefinitionStore store, Runner runner,
             Supplier<QueryHistory> history, Runnable afterChange, Clock clock) {
+    this(server, catalog, store, runner, history, afterChange, clock, null);
+  }
+
+  Authoring(HelixServer server, ServiceCatalog catalog, DefinitionStore store, Runner runner,
+            Supplier<QueryHistory> history, Runnable afterChange, Clock clock,
+            com.crosswalkdata.helix.dataservices.engine.ResultCache cache) {
+    this.cache = cache;
     this.server = server;
     this.catalog = catalog;
     this.store = store;
@@ -119,6 +128,9 @@ final class Authoring {
       Map<String, Object> m = DataServicesAdminResource.service(e);
       m.put("columnTypes", e.definition().columns().stream().map(c -> Map.of("name", c.name(),
           "type", c.type().toString(), "nullable", c.nullable())).toList());
+      ServiceDefinition.Cache c = e.definition().cache() == null ? ServiceDefinition.Cache.DEFAULT
+          : e.definition().cache();
+      m.put("cache", Map.of("enabled", c.enabled(), "ttlSeconds", c.ttlSeconds()));
       out.add(m);
     }
     out.sort(Comparator.comparing(m -> String.valueOf(m.get("name")), String.CASE_INSENSITIVE_ORDER));
@@ -200,14 +212,32 @@ final class Authoring {
     afterChange.run();
   }
 
-  /** Usage from the query history: never values, which the history doesn't keep. */
-  Usage usage(String project, String name, int days) {
+  /** The published service, for its publisher or a manager only. */
+  private ServiceCatalog.Entry ownService(String project, String name, String what) {
     ServiceCatalog.Entry e = catalog.get(project, name).orElseThrow(() ->
         new Refused(404, "HDS-NOT-FOUND", "no published service " + project + "." + name));
     String user = server.currentUser();
     if (!server.isAllowed(PlatformAccess.ADMIN) && (user == null || !user.equals(e.definition().publishedBy()))) {
-      throw new Refused(403, "HDS-PERMISSION", "usage is for the service's publisher and \"Manage data services\"");
+      throw new Refused(403, "HDS-PERMISSION", what + " is for the service's publisher and \"Manage data services\"");
     }
+    return e;
+  }
+
+  /**
+   * Clears a published service's result cache, for its publisher or a manager (design 5.5), audited like the
+   * administrators' clear.
+   */
+  Map<String, Object> clearCache(String project, String name) {
+    ServiceCatalog.Entry e = ownService(project, name, "clearing the cache");
+    var cleared = AdminActions.clear(cache, server, e.definition().project(), e.definition().name(),
+        server.currentUser()).orElseThrow(() -> new Refused(409, "HDS-CACHE-OFF",
+        "the result cache is off on this server (cache.enabled=false)"));
+    return Map.of("entries", cleared.entries(), "bytes", cleared.bytes());
+  }
+
+  /** Usage from the query history: never values, which the history doesn't keep. */
+  Usage usage(String project, String name, int days) {
+    ServiceCatalog.Entry e = ownService(project, name, "usage");
     int d = Math.max(1, Math.min(90, days));
     String service = e.definition().qualifiedName();
     QueryHistory h = history.get();
@@ -222,7 +252,14 @@ final class Authoring {
     Map<String, Long> errors = new TreeMap<>();
     List<Long> times = new ArrayList<>();
     List<Map<String, Object>> recent = new ArrayList<>();
+    long fromCache = 0;
+    long cacheable = 0;
     for (QueryHistory.Entry x : entries) {
+      for (QueryHistory.Scan s : x.scans()) {
+        if (!s.service().equalsIgnoreCase(service) || s.cache() == null) continue;
+        if (s.cache().equals("hit") || s.cache().equals("shared")) fromCache++;
+        if (!s.cache().equals("off")) cacheable++;
+      }
       perDay.merge(LocalDate.ofInstant(x.started(), ZoneOffset.UTC).toString(), 1L, Long::sum);
       callers.merge(String.valueOf(x.user()), 1L, Long::sum);
       if ("OK".equals(x.outcome())) {
@@ -246,8 +283,8 @@ final class Authoring {
         .map(c -> Map.<String, Object>of("user", c.getKey(), "queries", c.getValue(),
             "errors", callerErrors.getOrDefault(c.getKey(), 0L)))
         .toList();
-    return new Usage(service, d, entries.size(), perDay, percentile(times, 50), percentile(times, 95), null, top,
-        errors, recent);
+    return new Usage(service, d, entries.size(), perDay, percentile(times, 50), percentile(times, 95),
+        cacheable == 0 ? null : (double) fromCache / cacheable, top, errors, recent);
   }
 
   static Long percentile(List<Long> sorted, int p) {

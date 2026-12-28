@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -212,6 +213,58 @@ class AuthoringTest {
     assertEquals(1, u.path("errors").path("HDS-BUSY").asLong());
     assertEquals(7, u.path("perDay").size());
     assertEquals(11, u.path("perDay").path(java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()).asLong());
+  }
+
+  @Test
+  void theHitRateCountsScansOfTheServiceThatTheCacheCouldServe() throws Exception {
+    ok(server.asUser("admin", () -> resource.publish(DRAFT + ",\"confirm\":true}")));
+    Instant now = Instant.now();
+    String[] how = {"miss", "hit", "shared", "hit", "off", null};
+    for (int i = 0; i < how.length; i++) {
+      history.add(new QueryHistory.Entry(i, "carol", now, 0, 5, 1, "OK", null, "p", 0, List.of(
+          new QueryHistory.Scan("sales.orders", 1, true, null, List.of(), null, 0, "1.4", how[i]))));
+    }
+    JsonNode u = ok(server.asUser("admin", () -> resource.usage("sales", "orders", 7)));
+    assertEquals(0.75, u.path("cacheHitRate").asDouble(), 1e-9, "3 of the 4 cacheable scans");
+  }
+
+  @Test
+  void thePublisherAndManagersClearAServicesCacheAndItIsAudited() throws Exception {
+    try (var allocator = new org.apache.arrow.memory.RootAllocator()) {
+      var source = new DataServicesAdminResourceTest.ThreeRows();
+      var cache = new com.crosswalkdata.helix.dataservices.engine.ResultCache(source,
+          com.crosswalkdata.helix.dataservices.engine.ResultCache.Settings.defaults(dir.resolve("cache")), allocator,
+          Clock.systemUTC());
+      Authoring a = new Authoring(server, catalog, new RepositoryDefinitionStore(server.repository(), server),
+          (d, sql, user, max, t) -> null, () -> null, () -> { }, Clock.systemUTC(), cache);
+      resource = new DataServicesAuthoringResource(() -> server, () -> a);
+      // published by ann, who may no longer publish: the publisher still clears their own service
+      new com.crosswalkdata.helix.dataservices.catalog.Publisher(server.files, catalog, Clock.systemUTC())
+          .publish(new com.crosswalkdata.helix.dataservices.catalog.Publisher.Request("sales", "ids", null,
+              "/home/ann/ids.ktr", "1", "Output", List.of(new com.crosswalkdata.helix.dataservices.catalog
+                  .PipelineField("id", com.crosswalkdata.helix.dataservices.catalog.PipelineField.PipelineFieldType
+                  .INTEGER, 9, 0, true)), Map.of(), List.of(), List.of(), null, "ann"));
+      server.audits.clear();
+      DataServicesAdminResourceTest.scan(cache, catalog, allocator, "ids");
+      assertEquals(1, cache.stats().entries());
+
+      refused(server.asUser("bob", () -> resource.clearCache("sales", "ids")), 403, "HDS-PERMISSION");
+      refused(server.asUser("ann", () -> resource.clearCache("sales", null)), 400, "HDS-REQUEST");
+      refused(server.asUser("ann", () -> resource.clearCache("sales", "nope")), 404, "HDS-NOT-FOUND");
+      assertTrue(server.audits.isEmpty());
+      assertEquals(1, ok(server.asUser("ann", () -> resource.clearCache("sales", "ids"))).path("entries").asInt());
+      assertTrue(server.audits.get(0).startsWith("data-service-cache-clear OK ann | sales.ids | cleared the result "
+          + "cache: 1 entry, "), server.audits.get(0));
+      assertEquals(0, cache.stats().entries());
+      assertEquals(0, ok(server.asUser("admin", () -> resource.clearCache("sales", "ids"))).path("entries").asInt());
+      assertEquals(2, server.audits.size(), "an empty clear is still audited");
+      cache.close();
+    }
+    // without a cache
+    DataServicesAuthoringResource uncached = new DataServicesAuthoringResource(() -> server, () -> new Authoring(server,
+        catalog, new RepositoryDefinitionStore(server.repository(), server), (d, sql, user, max, t) -> null,
+        () -> null, () -> { }, Clock.systemUTC()));
+    refused(server.asUser("admin", () -> uncached.clearCache("sales", "ids")), 409, "HDS-CACHE-OFF");
   }
 
   @Test

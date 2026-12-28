@@ -104,7 +104,7 @@ public final class RunningQuery implements AutoCloseable {
       out.add(new QueryHistory.Scan(sp.service().definition().qualifiedName(),
           s == null ? 0 : s.stats().rowsRead.get(), s != null && s.stats().finished, s == null ? null : HistoryRedaction.pushDown(s.stats().pushDown),
           sp.notPushed().stream().map(HistoryRedaction::sql).toList(), r == null ? null : r.limit(), r == null ? 0 : r.filters().size(),
-          sp.service().definition().pipeline().version()));
+          sp.service().definition().pipeline().version(), s == null ? null : s.stats().cache));
     }
     return out;
   }

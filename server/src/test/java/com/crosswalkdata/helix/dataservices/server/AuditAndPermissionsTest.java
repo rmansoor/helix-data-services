@@ -133,7 +133,7 @@ class AuditAndPermissionsTest {
     }, server);
     String sql = "SELECT * FROM orders WHERE ssn = '123-45-6789'";
     audit.record(new QueryHistory.Entry(42, "power", Instant.now(), 3, 120, 10, "OK", null, "-- plan", 0,
-        List.of(new QueryHistory.Scan("sales.orders", 500, true, null, List.of(), 10L, 1, "v:7")), 4096,
+        List.of(new QueryHistory.Scan("sales.orders", 500, true, null, List.of(), 10L, 1, "v:7", "hit")), 4096,
         HistoryRedaction.sqlHash(sql)));
     audit.record(new QueryHistory.Entry(43, "power", Instant.now(), 0, 5, 0, "HDS-BUSY", "all 16 query slots are busy",
         null, 0, List.of(), 0, HistoryRedaction.sqlHash(sql)));
@@ -143,11 +143,12 @@ class AuditAndPermissionsTest {
     assertEquals(3, server.audits.size());
     String hash = HistoryRedaction.sqlHash(sql);
     assertEquals("data-service-query OK power | sales.orders@v:7 | query=42 outcome=OK rows=10 bytes=4096 ms=120 "
-        + "queueMs=3 cache=none pushDown=[sales.orders: 1 filters, limit, 500 rows read] sql=" + hash,
+        + "queueMs=3 cache=hit pushDown=[sales.orders: 1 filters, limit, 500 rows read] sql=" + hash,
         server.audits.get(0));
     assertTrue(server.audits.get(1).startsWith("data-service-query REFUSED power | data services | query=43 "
         + "outcome=HDS-BUSY"), server.audits.get(1));
     assertTrue(server.audits.get(2).startsWith("data-service-query FAILED power"), server.audits.get(2));
+    assertTrue(server.audits.get(1).contains(" cache=none "), "no scans: none");
     for (String line : server.audits) assertFalse(line.contains("123-45-6789") || line.contains("SELECT"), line);
     assertTrue(hash.matches("sha256:[0-9a-f]{64}"));
   }

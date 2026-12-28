@@ -43,10 +43,17 @@ final class DataServicesRuntime implements AutoCloseable {
   private final Path work;
   private final BufferAllocator allocator;
   private final QueryEngine engine;
+  /** The result cache (CWDI-497); null when cache.enabled=false. */
+  private final com.crosswalkdata.helix.dataservices.engine.ResultCache cache;
   private final HelixFlightServer flight;
   private final ScheduledExecutorService poller;
 
   /** Where the engine records finished queries. */
+  /** The result cache, or null when it is off. */
+  com.crosswalkdata.helix.dataservices.engine.ResultCache cache() {
+    return cache;
+  }
+
   com.crosswalkdata.helix.dataservices.engine.QueryHistory history() {
     return engine.history();
   }
@@ -85,7 +92,19 @@ final class DataServicesRuntime implements AutoCloseable {
     access = new PlatformAccess(server, catalog, Duration.ofSeconds(60), Clock.systemUTC());
     allocator = new RootAllocator();
     BufferAllocator engineAllocator = allocator;
-    engine = new QueryEngine(catalog, sources(settings), EngineSettings.defaults(work.resolve("engine"))
+    ServiceSources scans = sources(settings);
+    if (settings.cacheEnabled()) {
+      cache = new com.crosswalkdata.helix.dataservices.engine.ResultCache(scans,
+          new com.crosswalkdata.helix.dataservices.engine.ResultCache.Settings(work.resolve("cache"),
+              settings.cacheBudget(), settings.cacheMaxEntry(), settings.cacheTtl(), settings.cacheMaxTtl()),
+          allocator, Clock.systemUTC());
+      // Published again, changed or unpublished: the service's entries go (they would no longer match anyway).
+      catalog.onChange((change, e) -> cache.invalidate(e.definition().qualifiedName()));
+      scans = cache;
+    } else {
+      cache = null;
+    }
+    engine = new QueryEngine(catalog, scans, EngineSettings.defaults(work.resolve("engine"))
         .withSlots(settings.slots()).withMemory(settings.memoryLimit(), settings.maxTempSize())
         .withThreads(settings.threads()).withTimeouts(settings.statementTimeout(), settings.queueTimeout())
         .withAdmission(settings.maxPerUser(), settings.maxPerService()));
@@ -100,6 +119,7 @@ final class DataServicesRuntime implements AutoCloseable {
           .start();
     } catch (Exception e) {
       engine.close();
+      if (cache != null) cache.close();
       allocator.close();
       throw e;
     }
@@ -141,13 +161,13 @@ final class DataServicesRuntime implements AutoCloseable {
       public int queued() {
         return engine.queuedQueries();
       }
-    }, engine::history, server, () -> catalog.writeSnapshot(snapshot()));
+    }, engine::history, server, () -> catalog.writeSnapshot(snapshot()), cache);
   }
 
   /** Studio Pipelines' data service panel (CWDI-500). */
   Authoring authoring() {
     return new Authoring(server, catalog, store, this::testDraft, engine::history,
-        () -> catalog.writeSnapshot(snapshot()), Clock.systemUTC());
+        () -> catalog.writeSnapshot(snapshot()), Clock.systemUTC(), cache);
   }
 
   /** Runs a test query on a draft for its author: their own visible services plus the draft, at most maxRows rows. */
@@ -274,6 +294,7 @@ final class DataServicesRuntime implements AutoCloseable {
       LOG.log(Level.WARNING, "Data services: Flight SQL endpoint did not stop cleanly: {0}", e.toString());
     }
     engine.close();
+    if (cache != null) cache.close();
     allocator.close();
     LOG.info("Helix Data Services stopped");
   }

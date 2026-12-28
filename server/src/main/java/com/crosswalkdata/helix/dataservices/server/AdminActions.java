@@ -1,5 +1,7 @@
 package com.crosswalkdata.helix.dataservices.server;
 
+import com.crosswalkdata.helix.dataservices.engine.ResultCache;
+
 import com.crosswalkdata.helix.dataservices.catalog.DefinitionStore;
 import com.crosswalkdata.helix.dataservices.catalog.Publisher;
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
@@ -23,6 +25,7 @@ final class AdminActions implements Administration {
   }
 
   static final String CANCEL = "data-service-cancel";
+  static final String CACHE_CLEAR = "data-service-cache-clear";
 
   private final ServiceCatalog catalog;
   private final DefinitionStore store;
@@ -30,9 +33,16 @@ final class AdminActions implements Administration {
   private final Supplier<QueryHistory> history;
   private final HelixServer server;
   private final Runnable afterChange;
+  private final ResultCache cache;
 
   AdminActions(ServiceCatalog catalog, DefinitionStore store, Queries queries, Supplier<QueryHistory> history,
                HelixServer server, Runnable afterChange) {
+    this(catalog, store, queries, history, server, afterChange, null);
+  }
+
+  AdminActions(ServiceCatalog catalog, DefinitionStore store, Queries queries, Supplier<QueryHistory> history,
+               HelixServer server, Runnable afterChange, ResultCache cache) {
+    this.cache = cache;
     this.catalog = catalog;
     this.store = store;
     this.queries = queries;
@@ -79,5 +89,27 @@ final class AdminActions implements Administration {
   @Override
   public QueryHistory history() {
     return history.get();
+  }
+
+  @Override
+  public ResultCache cache() {
+    return cache;
+  }
+
+  @Override
+  public Optional<ResultCache.Cleared> clearCache(String project, String name, String user) {
+    return clear(cache, server, project, name, user);
+  }
+
+  /** Clears and audits: actor, the service (or all services) and what went. Shared with the owner's clear. */
+  static Optional<ResultCache.Cleared> clear(ResultCache cache, HelixServer server, String project, String name,
+                                             String user) {
+    if (cache == null) return Optional.empty();
+    String service = project == null || name == null ? null : project + "." + name;
+    ResultCache.Cleared c = cache.clear(service);
+    server.audit(CACHE_CLEAR, HelixServer.AuditOutcome.OK, user, service == null ? "all services" : service,
+        "cleared the result cache: " + c.entries() + (c.entries() == 1 ? " entry, " : " entries, ") + c.bytes()
+            + " bytes");
+    return Optional.of(c);
   }
 }
