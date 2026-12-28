@@ -109,6 +109,28 @@ class KtrGraphTest {
   }
 
   @Test
+  void aMongoDbInputWithAFindQueryIsAPushDownSource() throws IOException {
+    String xml = "<transformation><order>" + hop("Find", "Out", true) + hop("Json", "Out2", true)
+        + hop("Pipe", "Out3", true) + hop("Feed", "PerRow", true) + "</order>"
+        + step("Find", "MongoDbInput", "<json_query>{\"open\": true}</json_query><output_json>N</output_json>"
+            + "<query_is_pipeline>N</query_is_pipeline><execute_for_each_row>N</execute_for_each_row>")
+        + step("Json", "MongoDbInput", "<output_json>Y</output_json>")
+        + step("Pipe", "MongoDbInput", "<query_is_pipeline>Y</query_is_pipeline>")
+        + step("Feed", "RowGenerator", "") + step("PerRow", "MongoDbInput", "<execute_for_each_row>Y</execute_for_each_row>")
+        + step("Out", "Dummy", "") + step("Out2", "Dummy", "") + step("Out3", "Dummy", "") + "</transformation>";
+    PipelineGraph g = KtrGraph.read(xml.getBytes(StandardCharsets.UTF_8), Map.of("Find", List.of("id", "region"),
+        "Json", List.of("json"), "Pipe", List.of("id")));
+    assertEquals(StepKind.MONGODB_INPUT, g.step("Find").kind());
+    assertEquals(StepKind.OTHER_INPUT, g.step("Json").kind(), "whole documents as JSON: nothing to push into");
+    assertEquals(StepKind.OTHER_INPUT, g.step("Pipe").kind(), "an aggregation pipeline takes no push-down");
+    assertEquals(StepKind.OTHER, g.step("PerRow").kind(), "a query per input row is fed by rows: a barrier");
+    LineageAnalyzer.Result r = LineageAnalyzer.analyse(g, "Out", List.of("id", "region"));
+    assertTrue(r.lineage().get(0).transparent());
+    assertEquals("MONGODB_INPUT", r.sources().get(0).kind());
+    assertTrue(LineageAnalyzer.analyse(g, "Out3", List.of("id")).warnings().get(0).startsWith("Nothing is pushed down"));
+  }
+
+  @Test
   void selectValuesMetadataChangesAndRemovalsAreNotSourceValues() throws IOException {
     String xml = "<transformation><order>" + hop("Q", "S", true) + hop("S", "Out", true) + "</order>"
         + step("Q", "TableInput", "")

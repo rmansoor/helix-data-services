@@ -24,7 +24,7 @@ public final class WorkerPushDown {
    * What to read from the source step.
    *
    * @param step       the source step
-   * @param kind       its kind (TABLE_INPUT or CONNECTOR_INPUT)
+   * @param kind       its kind (TABLE_INPUT, CONNECTOR_INPUT or MONGODB_INPUT)
    * @param columns    source fields to read, in source order where known
    * @param filters    filters on source fields
    * @param limit      a row limit, or null
@@ -102,7 +102,11 @@ public final class WorkerPushDown {
     if (scan.limit() != null) {
       boolean allFilters = filters.size() == scan.filters().size();
       if (!allFilters) notPushed.add("LIMIT (a filter is not pushed)");
-      else if (!src.rowForRow()) {
+      else if (kind == StepKind.MONGODB_INPUT) {
+        // CWDI-525: the step has no row limit, and its pushed filters are wider than the query's, so neither the
+        // source nor the service step may stop early once a filter is pushed
+        notPushed.add("LIMIT (a MongoDB input has no row limit, and its filters are written wider than the query)");
+      } else if (!src.rowForRow()) {
         // Every row that reaches the service step meets the pushed filters, whatever the steps on the way drop: the
         // worker stops there after LIMIT rows once it wrote every filter (with no filter at all the scan's own limit
         // does the same).
