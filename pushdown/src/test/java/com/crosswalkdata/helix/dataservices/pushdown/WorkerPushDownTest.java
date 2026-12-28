@@ -63,9 +63,24 @@ class WorkerPushDownTest {
     ScanRequest scan = new ScanRequest("main", "orders", List.of("order_id"),
         List.of(new PushedFilter("region", Op.EQ, List.of("North"))), 50L);
     assertEquals(50L, WorkerPushDown.plan(definition(true, List.of()), scan).read().limit());
+    assertNull(WorkerPushDown.plan(definition(true, List.of()), scan).read().stopAfter(), "the source's LIMIT does it");
     WorkerPushDown.Plan p = WorkerPushDown.plan(definition(false, List.of()), scan);
     assertNull(p.read().limit());
     assertTrue(p.notPushed().get(0).contains("drops rows"), p.notPushed().toString());
+    assertEquals(50L, p.read().stopAfter(), "CWDI-511: every filter goes to the source, so the scan stops at the service step");
+  }
+
+  @Test
+  void noStopAfterWhenAFilterStaysWithTheEngineOrThereIsNone() {
+    ScanRequest unpushed = new ScanRequest("main", "orders", List.of("order_id"),
+        List.of(new PushedFilter("total", Op.GT, List.of(new BigDecimal("10")))), 50L);
+    WorkerPushDown.Plan p = WorkerPushDown.plan(definition(false, List.of("qty", "price")), unpushed);
+    assertNull(p.read().stopAfter());
+    assertNull(p.read().limit());
+    assertTrue(p.notPushed().contains("LIMIT (a filter is not pushed)"), p.notPushed().toString());
+    // with no filter the scan's own limit stops it; the push-down needs no stopAfter
+    ScanRequest bare = new ScanRequest("main", "orders", List.of("order_id"), List.of(), 50L);
+    assertNull(WorkerPushDown.plan(definition(false, List.of()), bare).read().stopAfter());
   }
 
   @Test

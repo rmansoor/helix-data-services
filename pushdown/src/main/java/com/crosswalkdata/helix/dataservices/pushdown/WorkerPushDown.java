@@ -29,9 +29,16 @@ public final class WorkerPushDown {
    * @param filters    filters on source fields
    * @param limit      a row limit, or null
    * @param fieldTypes the SQL type of each filtered source field (for typed bind values)
+   * @param stopAfter  the query's LIMIT, for the worker to stop at the service step once it applied every filter
+   *                   (CWDI-511), or null; set when every filter of the scan goes to the source
    */
   public record SourceRead(String step, StepKind kind, List<String> columns, List<ScanRequest.PushedFilter> filters,
-                           Long limit, Map<String, SqlType> fieldTypes) {}
+                           Long limit, Map<String, SqlType> fieldTypes, Long stopAfter) {
+    public SourceRead(String step, StepKind kind, List<String> columns, List<ScanRequest.PushedFilter> filters,
+                      Long limit, Map<String, SqlType> fieldTypes) {
+      this(step, kind, columns, filters, limit, fieldTypes, null);
+    }
+  }
 
   /**
    * The plan for one scan.
@@ -91,13 +98,21 @@ public final class WorkerPushDown {
       else notPushed.add(f + " (column is not passed unchanged from the source)");
     }
     Long limit = null;
+    Long stopAfter = null;
     if (scan.limit() != null) {
-      if (!src.rowForRow()) notPushed.add("LIMIT (a step between the source and the service step drops rows)");
-      else if (filters.size() < scan.filters().size()) notPushed.add("LIMIT (a filter is not pushed)");
-      else limit = scan.limit();
+      boolean allFilters = filters.size() == scan.filters().size();
+      if (!allFilters) notPushed.add("LIMIT (a filter is not pushed)");
+      else if (!src.rowForRow()) {
+        // Every row that reaches the service step meets the pushed filters, whatever the steps on the way drop: the
+        // worker stops there after LIMIT rows once it wrote every filter (with no filter at all the scan's own limit
+        // does the same).
+        notPushed.add("LIMIT into the source (a step between the source and the service step drops rows): the "
+            + "scan stops at the service step instead");
+        if (!scan.filters().isEmpty()) stopAfter = scan.limit();
+      } else limit = scan.limit();
     }
     return new Plan(new SourceRead(src.step(), kind, read == null ? null : new ArrayList<>(read), filters, limit,
-        types), params, notPushed);
+        types, stopAfter), params, notPushed);
   }
 
   /**
