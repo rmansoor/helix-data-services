@@ -220,6 +220,16 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     try {
       return engine.prepare(sql, caller.context());
     } catch (EngineException e) {
+      // a query that never got a plan (unknown or hidden service, bad SQL) is still one query in the history and the
+      // audit (CWDI-498), with its hash and code, never its text
+      try {
+        engine.history().record(new com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry(0, caller.user(),
+            Instant.now(), 0, 0, 0, e.code(), com.crosswalkdata.helix.dataservices.engine.HistoryRedaction.message(
+                e.getMessage()), null, 0, List.of(), 0,
+            com.crosswalkdata.helix.dataservices.engine.HistoryRedaction.sqlHash(sql)));
+      } catch (RuntimeException ignored) {
+        // never fails the call
+      }
       throw FlightErrors.from(e);
     }
   }
@@ -425,11 +435,11 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     try {
       rq = engine.execute(plan, params, allocator, timeout, m.maxRows(), m.caller().user());
     } catch (EngineException e) {
-      history(null, plan, m.caller().user(), startedAt, started, 0, e.code(), e.getMessage());
+      history(null, plan, m.caller().user(), startedAt, started, 0, 0, e.code(), e.getMessage());
       listener.error(FlightErrors.from(e));
       return;
     } catch (Exception e) {
-      history(null, plan, m.caller().user(), startedAt, started, 0, "HDS-EXECUTE", firstLine(e));
+      history(null, plan, m.caller().user(), startedAt, started, 0, 0, "HDS-EXECUTE", firstLine(e));
       listener.error(FlightErrors.error(CallStatus.INTERNAL, "HDS-EXECUTE", firstLine(e)));
       return;
     }
@@ -441,6 +451,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     io.grpc.Context.CancellationListener onCallCancelled = c -> rq.cancel();
     callContext.addListener(onCallCancelled, Runnable::run);
     long rows = 0;
+    long bytes = 0;
     int batches = 0;
     String outcome = "OK";
     String message = null;
@@ -470,6 +481,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
         }
         awaitReady(listener, bp, rq, callContext, limits.idleStream);
         batches++;
+        for (org.apache.arrow.vector.FieldVector v : out.getFieldVectors()) bytes += v.getBufferSize();
         if (more) {
           listener.putNext();
         } else {
@@ -494,7 +506,7 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
       });
       LOG.log(Level.DEBUG, "query {0} by {1}: {2}, {3} rows in {4} ms", rq.id, m.caller().user(), outcome, rows,
           (System.nanoTime() - started) / 1_000_000);
-      history(rq, plan, m.caller().user(), startedAt, started, rows, outcome, message);
+      history(rq, plan, m.caller().user(), startedAt, started, rows, bytes, outcome, message);
     }
   }
 
@@ -503,13 +515,14 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
    * the plan and the message have them as {@code ?}. Never fails the call.
    */
   private void history(RunningQuery rq, PlannedQuery plan, String user, java.time.Instant startedAt, long started,
-                       long rows, String outcome, String message) {
+                       long rows, long bytes, String outcome, String message) {
     try {
       engine.history().record(new com.crosswalkdata.helix.dataservices.engine.QueryHistory.Entry(
           rq == null ? 0 : rq.id, user, startedAt, rq == null ? 0 : rq.queueMillis(),
           (System.nanoTime() - started) / 1_000_000, rows, outcome,
           com.crosswalkdata.helix.dataservices.engine.HistoryRedaction.message(message), plan.explainWithoutValues(),
-          rq == null ? 0 : rq.maxSpillBytes(), rq == null ? List.of() : rq.historyScans()));
+          rq == null ? 0 : rq.maxSpillBytes(), rq == null ? List.of() : rq.historyScans(), bytes,
+          com.crosswalkdata.helix.dataservices.engine.HistoryRedaction.sqlHash(plan.sql())));
     } catch (RuntimeException e) {
       LOG.log(Level.WARNING, "query history: " + e);
     }

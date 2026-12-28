@@ -17,7 +17,8 @@
       { "id": "hds", "guards": { "view": "dataservices.query", "edit": "dataservices.admin" } }
     ],
     "restPaths": [
-      { "path": "/plugin/helix-data-services/api", "guards": { "view": "dataservices.query" } }
+      { "path": "/plugin/helix-data-services/api", "guards": { "view": "dataservices.query" } },
+      { "path": "/plugin/helix-data-services/api/v1/history", "guards": { "view": "dataservices.admin" } }
     ],
     "connectors": ["helix-data-services"]
   },

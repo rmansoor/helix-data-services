@@ -75,6 +75,20 @@ public final class HistoryRedaction {
     return b.toString();
   }
 
+  /**
+   * {@code sha256:} and the hex SHA-256 of the SQL text as the client sent it: the same query is found again by its
+   * hash, while the text, which may hold values, is not kept (CWDI-498).
+   */
+  public static String sqlHash(String sql) {
+    if (sql == null) return null;
+    try {
+      byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(sql.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      return "sha256:" + java.util.HexFormat.of().formatHex(d);
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   /** An error message with its quoted values shown as {@code '?'}; its counts and limits stay. */
   public static String message(String s) {
     if (s == null) return null;

@@ -38,6 +38,21 @@ interface HelixServer {
   Optional<String> tokenOwner(String token);
 
   /**
+   * Records one line in the server's audit trail ({@code IAuditLog}, CWDI-498). Never throws and never waits: an audit
+   * that can't be written is dropped with a warning.
+   *
+   * @param type    a short lower-case word with dashes, such as {@code data-service-query}
+   * @param outcome {@link AuditOutcome}
+   * @param actor   the user it was done by or for
+   * @param target  what it was done to (service names and versions, a definition path)
+   * @param detail  what happened; never values, secrets or SQL text
+   */
+  void audit(String type, AuditOutcome outcome, String actor, String target, String detail);
+
+  /** What came of an audited action. */
+  enum AuditOutcome { OK, REFUSED, FAILED }
+
+  /**
    * A user the server's sign-in rules accepted.
    *
    * @param user   the user name as the server knows it

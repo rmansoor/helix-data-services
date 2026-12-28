@@ -53,7 +53,7 @@ public final class FileQueryHistory implements QueryHistory {
       if (!day.equals(purgedOn)) purge(day);
       Entry cut = e.plan() != null && e.plan().length() > MAX_PLAN
           ? new Entry(e.queryId(), e.user(), e.started(), e.queueMillis(), e.millis(), e.rows(), e.outcome(),
-              e.message(), e.plan().substring(0, MAX_PLAN) + "\n…", e.spillBytes(), e.scans())
+              e.message(), e.plan().substring(0, MAX_PLAN) + "\n…", e.spillBytes(), e.scans(), e.bytes(), e.sqlHash())
           : e;
       try (Writer w = Files.newBufferedWriter(file(day), StandardCharsets.UTF_8, StandardOpenOption.CREATE,
           StandardOpenOption.APPEND)) {

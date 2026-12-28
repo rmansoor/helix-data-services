@@ -26,6 +26,12 @@ import java.util.logging.Logger;
  */
 final class PlatformAccess {
 
+  /**
+   * The plugin's two permissions. They are declared, with their labels in five languages, their default roles and
+   * what each guards, in the plugin's manifest ({@code hpk/src/main/hpk/helix-plugin.json}), not here: the server
+   * registers them from there (CWBA-1112). These ids only name them for the plugin's own checks;
+   * {@code ManifestPermissionsTest} keeps the two in step.
+   */
   static final String QUERY = "dataservices.query";
   static final String ADMIN = "dataservices.admin";
 
