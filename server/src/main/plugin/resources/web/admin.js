@@ -8,7 +8,8 @@
     en: { title: 'Data services', services: 'Services', queries: 'Running queries', history: 'History', settings: 'Settings',
       user: 'User', service: 'Service', outcome: 'Outcome', all: 'All', errors: 'Errors', hours: 'Hours', show: 'Show',
       off: 'The SQL endpoint is off: turn it on with flight.enabled=true in the settings file, then restart.',
-      on: 'SQL endpoint on port {0}. {1} services, {2} running, {3} waiting.',
+      on: 'SQL endpoint on port {0}. {1}, {2} running, {3} waiting.',
+      services: { one: '{0} service', other: '{0} services' },
       name: 'Service', owner: 'Owner', version: 'Version', pipeline: 'Pipeline', status: 'Status', actions: 'Actions',
       published: 'published', sharing: 'Sharing', unpublish: 'Unpublish', clearCache: 'Clear cache',
       noCache: 'No result cache yet', noServices: 'No services are published.', problems: 'Definitions not offered',
@@ -21,7 +22,8 @@
     de: { title: 'Datendienste', services: 'Dienste', queries: 'Laufende Abfragen', history: 'Verlauf', settings: 'Einstellungen',
       user: 'Benutzer', service: 'Dienst', outcome: 'Ergebnis', all: 'Alle', errors: 'Fehler', hours: 'Stunden', show: 'Anzeigen',
       off: 'Der SQL-Endpunkt ist aus: in der Einstellungsdatei flight.enabled=true setzen und den Server neu starten.',
-      on: 'SQL-Endpunkt auf Port {0}. {1} Dienste, {2} laufend, {3} wartend.',
+      on: 'SQL-Endpunkt auf Port {0}. {1}, {2} laufend, {3} wartend.',
+      services: { one: '{0} Dienst', other: '{0} Dienste' },
       name: 'Dienst', owner: 'Eigentümer', version: 'Version', pipeline: 'Pipeline', status: 'Status', actions: 'Aktionen',
       published: 'veröffentlicht', sharing: 'Freigabe', unpublish: 'Veröffentlichung aufheben', clearCache: 'Cache leeren',
       noCache: 'Noch kein Ergebnis-Cache', noServices: 'Es sind keine Dienste veröffentlicht.', problems: 'Nicht angebotene Definitionen',
@@ -34,7 +36,8 @@
     es: { title: 'Servicios de datos', services: 'Servicios', queries: 'Consultas en curso', history: 'Historial', settings: 'Configuración',
       user: 'Usuario', service: 'Servicio', outcome: 'Resultado', all: 'Todos', errors: 'Errores', hours: 'Horas', show: 'Mostrar',
       off: 'El punto de acceso SQL está apagado: actívelo con flight.enabled=true en el archivo de configuración y reinicie.',
-      on: 'Punto de acceso SQL en el puerto {0}. {1} servicios, {2} en curso, {3} en espera.',
+      on: 'Punto de acceso SQL en el puerto {0}. {1}, {2} en curso, {3} en espera.',
+      services: { one: '{0} servicio', other: '{0} servicios' },
       name: 'Servicio', owner: 'Propietario', version: 'Versión', pipeline: 'Pipeline', status: 'Estado', actions: 'Acciones',
       published: 'publicado', sharing: 'Compartir', unpublish: 'Retirar', clearCache: 'Vaciar caché',
       noCache: 'Aún no hay caché de resultados', noServices: 'No hay servicios publicados.', problems: 'Definiciones no ofrecidas',
@@ -47,7 +50,8 @@
     fr: { title: 'Services de données', services: 'Services', queries: 'Requêtes en cours', history: 'Historique', settings: 'Paramètres',
       user: 'Utilisateur', service: 'Service', outcome: 'Résultat', all: 'Tous', errors: 'Erreurs', hours: 'Heures', show: 'Afficher',
       off: 'Le point d’accès SQL est arrêté : activez-le avec flight.enabled=true dans le fichier de paramètres, puis redémarrez.',
-      on: 'Point d’accès SQL sur le port {0}. {1} services, {2} en cours, {3} en attente.',
+      on: 'Point d’accès SQL sur le port {0}. {1}, {2} en cours, {3} en attente.',
+      services: { one: '{0} service', other: '{0} services' },
       name: 'Service', owner: 'Propriétaire', version: 'Version', pipeline: 'Pipeline', status: 'État', actions: 'Actions',
       published: 'publié', sharing: 'Partage', unpublish: 'Dépublier', clearCache: 'Vider le cache',
       noCache: 'Pas encore de cache de résultats', noServices: 'Aucun service n’est publié.', problems: 'Définitions non proposées',
@@ -60,7 +64,8 @@
     zh: { title: '数据服务', services: '服务', queries: '正在运行的查询', history: '历史记录', settings: '设置',
       user: '用户', service: '服务', outcome: '结果', all: '全部', errors: '错误', hours: '小时', show: '显示',
       off: 'SQL 端点已关闭：请在设置文件中设置 flight.enabled=true，然后重新启动。',
-      on: 'SQL 端点端口 {0}。{1} 个服务，{2} 个正在运行，{3} 个等待中。',
+      on: 'SQL 端点端口 {0}。{1}，{2} 个正在运行，{3} 个等待中。',
+      services: { other: '{0} 个服务' },
       name: '服务', owner: '所有者', version: '版本', pipeline: '管道', status: '状态', actions: '操作',
       published: '已发布', sharing: '共享', unpublish: '取消发布', clearCache: '清除缓存',
       noCache: '尚无结果缓存', noServices: '没有已发布的服务。', problems: '未提供的定义',
@@ -85,6 +90,14 @@
     var s = TEXT[L][key] || TEXT.en[key] || key;
     for (var i = 1; i < arguments.length; i++) s = s.split('{' + (i - 1) + '}').join(String(arguments[i]));
     return s;
+  }
+
+  /** A count with its noun in the page's language: "1 service", "2 services". */
+  function count(key, n) {
+    var forms = TEXT[L][key] || TEXT.en[key];
+    var rule = 'other';
+    try { rule = new Intl.PluralRules(L).select(n); } catch (e) { /* an old browser: the plural form */ }
+    return (forms[rule] || forms.other).split('{0}').join(String(n));
   }
 
   function el(tag, attrs, children) {
@@ -218,7 +231,7 @@
   function load() {
     get('admin/overview').then(function (o) {
       document.getElementById('state').textContent = o.running
-        ? t('on', o.settings.port, o.services.length, o.queries.length, o.queued) : t('off');
+        ? t('on', o.settings.port, count('services', o.services.length), o.queries.length, o.queued) : t('off');
       renderServices(o);
       renderQueries(o);
       renderSettings(o);
