@@ -226,4 +226,13 @@ class AuthoringTest {
     assertFalse(ok(server.asUser("ann", off::status)).path("running").asBoolean());
     refused(server.asUser("ann", () -> off.check(DRAFT + "}")), 409, "HDS-OFF");
   }
+
+  /** An unexpected failure is answered as JSON (the panel shows it), not left to the platform's HTML error page. */
+  @Test
+  void anUnexpectedFailureIsAnsweredAsJsonWithoutItsDetails() throws Exception {
+    server.failReading = new IllegalStateException("repository internals");
+    Response r = server.asUser("ann", () -> resource.check(DRAFT + "}"));
+    refused(r, 500, "HDS-INTERNAL");
+    assertFalse(String.valueOf(r.getEntity()).contains("repository internals"));
+  }
 }

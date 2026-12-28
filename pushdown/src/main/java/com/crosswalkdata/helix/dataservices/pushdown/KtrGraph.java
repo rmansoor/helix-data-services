@@ -161,7 +161,9 @@ public final class KtrGraph {
 
   private static Document parse(byte[] xml) throws IOException {
     try {
-      DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+      // The JDK's own parser: a server may put an older Xerces first on the class path, which refuses the settings
+      // below (it doesn't know accessExternalDTD).
+      DocumentBuilderFactory f = DocumentBuilderFactory.newDefaultInstance();
       f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
       f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
       f.setXIncludeAware(false);
@@ -171,7 +173,8 @@ public final class KtrGraph {
       DocumentBuilder b = f.newDocumentBuilder();
       b.setErrorHandler(null);
       return b.parse(new ByteArrayInputStream(xml));
-    } catch (ParserConfigurationException | SAXException e) {
+    } catch (ParserConfigurationException | SAXException | IllegalArgumentException e) {
+      // IllegalArgumentException: a parser that refuses a setting; never taken for a missing step.
       throw new IOException("the pipeline file can't be read: " + e.getMessage(), e);
     }
   }

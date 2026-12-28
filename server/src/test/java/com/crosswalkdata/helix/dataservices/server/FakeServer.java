@@ -37,9 +37,12 @@ final class FakeServer implements HelixServer {
   /** Pipeline files by path, and who may change them. */
   final Map<String, PipelineFile> pipelines = new HashMap<>();
   final Map<String, Set<String>> writable = new HashMap<>();
+  /** Thrown by pipelineFile: a repository that fails (as on a server, CWDI-500 live check). */
+  RuntimeException failReading;
 
   @Override
   public java.util.Optional<PipelineFile> pipelineFile(String path) {
+    if (failReading != null) throw failReading;
     PipelineFile f = pipelines.get(path);
     String user = current.get();
     if (f == null || user == null) return java.util.Optional.empty();

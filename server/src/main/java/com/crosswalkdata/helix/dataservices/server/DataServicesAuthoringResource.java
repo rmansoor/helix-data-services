@@ -20,6 +20,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,6 +34,7 @@ import java.util.function.Supplier;
  */
 @Path("/helix-data-services/api/v1/authoring")
 public class DataServicesAuthoringResource {
+  private static final Logger LOG = Logger.getLogger(DataServicesAuthoringResource.class.getName());
 
   static final int MAX_BODY = 1024 * 1024;
   private static final ObjectMapper JSON = new ObjectMapper().registerModule(new JavaTimeModule())
@@ -158,7 +161,12 @@ public class DataServicesAuthoringResource {
     } catch (BadRequest e) {
       return error(400, "HDS-REQUEST", e.getMessage());
     } catch (IOException e) {
+      LOG.log(Level.WARNING, "Helix Data Services: an authoring call failed", e);
       return error(500, "HDS-INTERNAL", e.getMessage());
+    } catch (RuntimeException e) {
+      // Not left to the platform, which would answer with its HTML error page and log nothing.
+      LOG.log(Level.WARNING, "Helix Data Services: an authoring call failed", e);
+      return error(500, "HDS-INTERNAL", "the server could not answer; the reason is in the server log");
     }
   }
 
