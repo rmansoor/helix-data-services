@@ -66,6 +66,11 @@ final class DataServicesRuntime implements AutoCloseable {
     };
   }
 
+  /** The REST query API (CWDI-496): this engine, each query as the signed-in caller over what they may see. */
+  RestQueries rest() {
+    return new RestQueries(engine, catalog, access::context, allocator);
+  }
+
   /** The result cache, or null when it is off. */
   com.crosswalkdata.helix.dataservices.engine.ResultCache cache() {
     return cache;
