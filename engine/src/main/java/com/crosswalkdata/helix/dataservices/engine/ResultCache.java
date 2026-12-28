@@ -641,7 +641,13 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
         if (stats.finished) return false;
         if (stream == null) stream = new ArrowStreamReader(new Tail(entry, cancelled), allocator);
         if (!stream.loadNextBatch()) {
-          if (entry.state != State.COMPLETE) throw new IOException("the scan ended early");
+          // The end marker is written just before the fill says how it ended: wait for that, then trust it.
+          State end = settled();
+          if (end == State.FAILED) {
+            throw new IOException(entry.failure == null ? "the scan failed" : entry.failure.getMessage(),
+                entry.failure);
+          }
+          if (end != State.COMPLETE) throw new IOException("the scan ended early");
           stats.finished = true;
           stats.pushDown = stats.cache.equals(HIT) ? null : entry.pushDown;
           return false;
@@ -658,6 +664,22 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
         stats.rowsReturned.addAndGet(rows);
         stats.batches.incrementAndGet();
         return true;
+      }
+
+      /** The entry's state once its fill has ended (or the scan is cancelled). */
+      private State settled() throws IOException {
+        synchronized (entry) {
+          while (entry.state == State.FILLING) {
+            if (cancelled.get()) throw new IOException("the scan was cancelled");
+            try {
+              entry.wait(100);
+            } catch (InterruptedException x) {
+              Thread.currentThread().interrupt();
+              throw new IOException("interrupted while waiting for the scan");
+            }
+          }
+          return entry.state;
+        }
       }
 
       @Override
