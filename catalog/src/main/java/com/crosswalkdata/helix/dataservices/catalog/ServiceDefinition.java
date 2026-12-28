@@ -69,7 +69,7 @@ public record ServiceDefinition(
    * A source step the service's rows come from, as the publish-time analysis found it (CWDI-493).
    *
    * @param step           the source step's name
-   * @param kind           TABLE_INPUT or CONNECTOR_INPUT; other sources get nothing pushed
+   * @param kind           TABLE_INPUT, CONNECTOR_INPUT or MONGODB_INPUT; other sources get nothing pushed
    * @param rowForRow      every step between this source and the service step passes rows one for one (no filter,
    *                       no aggregate, no join): only then may a row limit be pushed
    * @param requiredFields source fields that steps on the way read themselves (always fetched)

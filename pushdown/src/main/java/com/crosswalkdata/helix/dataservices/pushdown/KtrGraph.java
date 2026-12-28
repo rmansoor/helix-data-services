@@ -34,6 +34,7 @@ public final class KtrGraph {
   static final Map<String, StepKind> KINDS = Map.of(
       "TableInput", StepKind.TABLE_INPUT,
       "HelixConnectorInput", StepKind.CONNECTOR_INPUT, // the Connector input of helix-connectors-kettle (CWDI-511)
+      "MongoDbInput", StepKind.MONGODB_INPUT,
       "SelectValues", StepKind.SELECT_FIELDS,
       "FilterRows", StepKind.FILTER_ROWS,
       "Constant", StepKind.ADD_CONSTANTS,
@@ -75,6 +76,7 @@ public final class KtrGraph {
       String type = text(s, "type");
       if (name == null || type == null || !names.add(name)) continue;
       StepKind kind = KINDS.getOrDefault(type, StepKind.OTHER);
+      if (kind == StepKind.MONGODB_INPUT && !findQuery(s)) kind = StepKind.OTHER_INPUT;
       if (!fed.contains(name) && !kind.isSource()) kind = StepKind.OTHER_INPUT; // nothing feeds it: a source
       if (fed.contains(name) && kind.isSource()) kind = StepKind.OTHER;          // a query step fed by rows
       List<String> fields = kind.isSource() ? sourceFields.getOrDefault(name, List.of()) : List.of();
@@ -89,6 +91,15 @@ public final class KtrGraph {
       });
     }
     return new PipelineGraph(steps, hops);
+  }
+
+  /**
+   * A MongoDB input takes push-down only when it reads documents into fields with a find query (CWDI-525): not when it
+   * outputs whole documents as JSON, runs an aggregation pipeline, or runs once per input row.
+   */
+  private static boolean findQuery(Element s) {
+    return !"Y".equalsIgnoreCase(text(s, "output_json")) && !"Y".equalsIgnoreCase(text(s, "query_is_pipeline"))
+        && !"Y".equalsIgnoreCase(text(s, "execute_for_each_row"));
   }
 
   /**

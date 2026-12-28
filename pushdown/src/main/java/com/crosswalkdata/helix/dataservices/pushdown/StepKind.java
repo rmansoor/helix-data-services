@@ -9,7 +9,15 @@ public enum StepKind {
   TABLE_INPUT(true, true, true),
   /** A Helix connector read: columns, filters and limit go into its read request. */
   CONNECTOR_INPUT(true, true, true),
-  /** Any other step without inputs (file, REST, generated rows): a source that takes no push-down. */
+  /**
+   * A MongoDB input reading with a find query (CWDI-525): the worker adds wider conditions for the filters and a
+   * projection for the columns; it never pushes the limit.
+   */
+  MONGODB_INPUT(true, true, true),
+  /**
+   * Any other step without inputs (file, generated rows, a MongoDB input that outputs JSON or runs a pipeline): a
+   * source that takes no push-down.
+   */
   OTHER_INPUT(true, false, true),
   /** Select, rename or remove fields. */
   SELECT_FIELDS(false, true, true),

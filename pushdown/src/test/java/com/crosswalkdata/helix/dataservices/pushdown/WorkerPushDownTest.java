@@ -22,6 +22,10 @@ import org.junit.jupiter.api.Test;
 class WorkerPushDownTest {
 
   static ServiceDefinition definition(boolean rowForRow, List<String> required) {
+    return definition("TABLE_INPUT", rowForRow, required);
+  }
+
+  static ServiceDefinition definition(String kind, boolean rowForRow, List<String> required) {
     LineageAnalyzer.Result r = LineageAnalyzer.analyse(LineageAnalyzerTest.typical(), "Output",
         List.of("order_id", "region", "status", "amount", "order_date", "total"));
     List<ServiceDefinition.Lineage> lineage = new ArrayList<>(r.lineage());
@@ -37,7 +41,7 @@ class WorkerPushDownTest {
             new ServiceDefinition.Column("total", SqlType.of(SqlType.Name.DOUBLE), true, "NUMBER")),
         List.of(new ServiceDefinition.Parameter("min_date", SqlType.of(SqlType.Name.DATE), "MIN_DATE", "2020-01-01")),
         lineage, null, "t", Instant.EPOCH,
-        List.of(new ServiceDefinition.SourcePlan("Read orders", "TABLE_INPUT", rowForRow, required)),
+        List.of(new ServiceDefinition.SourcePlan("Read orders", kind, rowForRow, required)),
         List.of(new ServiceDefinition.ColumnParameter("region", "REGION")));
   }
 
@@ -81,6 +85,21 @@ class WorkerPushDownTest {
     // with no filter the scan's own limit stops it; the push-down needs no stopAfter
     ScanRequest bare = new ScanRequest("main", "orders", List.of("order_id"), List.of(), 50L);
     assertNull(WorkerPushDown.plan(definition(false, List.of()), bare).read().stopAfter());
+  }
+
+  @Test
+  void aMongoDbInputTakesFiltersAndColumnsButNeverTheLimit() {
+    ScanRequest scan = new ScanRequest("main", "orders", List.of("order_id"),
+        List.of(new PushedFilter("region", Op.EQ, List.of("North"))), 50L);
+    for (boolean rowForRow : new boolean[] {true, false}) {
+      WorkerPushDown.Plan p = WorkerPushDown.plan(definition("MONGODB_INPUT", rowForRow, List.of()), scan);
+      assertEquals(StepKind.MONGODB_INPUT, p.read().kind());
+      assertEquals(List.of("id"), p.read().columns());
+      assertEquals("[region = 'North']", p.read().filters().toString());
+      assertNull(p.read().limit());
+      assertNull(p.read().stopAfter(), "the worker writes wider filters: no row is sure to meet the query");
+      assertTrue(p.notPushed().get(0).startsWith("LIMIT (a MongoDB input"), p.notPushed().toString());
+    }
   }
 
   @Test
