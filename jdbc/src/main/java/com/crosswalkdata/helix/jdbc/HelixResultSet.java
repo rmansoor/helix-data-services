@@ -38,6 +38,8 @@ final class HelixResultSet implements InvocationHandler {
   private boolean streamEnded;
   private boolean closed;
   private ResultSet proxy;
+  /** Warnings on this result (CWDI-517: a result cut at a row limit); the statement gets them too. */
+  private java.sql.SQLWarning warnings;
 
   private HelixResultSet(HelixStatement statement, FlightStream stream, long maxRows, Runnable onClose) {
     this.statement = statement;
@@ -88,6 +90,7 @@ final class HelixResultSet implements InvocationHandler {
         finish();
         return false;
       }
+      warnFrom(stream.getLatestMetadata());
       ResultSet previous = batch;
       batch = ArrowFlightJdbcVectorSchemaRootResultSet.fromVectorSchemaRoot(take(stream.getRoot()));
       previous.close();
@@ -107,6 +110,18 @@ final class HelixResultSet implements InvocationHandler {
     VectorSchemaRoot root = new VectorSchemaRoot(from.getSchema().getFields(), vectors, from.getRowCount());
     from.setRowCount(0);
     return root;
+  }
+
+  /** The last batch carries the server's end record; a warning in it goes on this result and its statement. */
+  private void warnFrom(org.apache.arrow.memory.ArrowBuf metadata) {
+    if (metadata == null) return;
+    byte[] b = new byte[(int) Math.min(metadata.readableBytes(), 64 * 1024)];
+    metadata.getBytes(metadata.readerIndex(), b);
+    java.sql.SQLWarning w = EndRecord.warning(b);
+    if (w == null) return;
+    if (warnings == null) warnings = w;
+    else warnings.setNextWarning(w);
+    statement.warn(EndRecord.warning(b));
   }
 
   private void finish() {
@@ -169,6 +184,11 @@ final class HelixResultSet implements InvocationHandler {
     switch (name) {
       case "next":
         return next();
+      case "getWarnings":
+        return warnings;
+      case "clearWarnings":
+        warnings = null;
+        return null;
       case "getStatement":
         return statement;
       case "getMetaData":

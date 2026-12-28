@@ -243,7 +243,8 @@ public class DataServicesAuthoringResource {
         : null;
     return new Authoring.Draft(n.path("pipeline").asText(null), n.path("step").asText(null),
         n.path("project").asText(null), n.path("name").asText(null),
-        n.hasNonNull("description") ? n.path("description").asText() : null, fields, declared, sources, cache);
+        n.hasNonNull("description") ? n.path("description").asText() : null, fields, declared, sources, cache,
+        n.hasNonNull("onRowLimit") ? n.path("onRowLimit").asText() : null);
   }
 
   static PipelineField.PipelineFieldType fieldType(String t) {

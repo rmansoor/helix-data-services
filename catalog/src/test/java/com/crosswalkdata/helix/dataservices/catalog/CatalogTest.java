@@ -100,6 +100,30 @@ class CatalogTest {
     assertEquals(d, again.get("sales", "orders").orElseThrow().definition());
   }
 
+  @Test
+  void aServiceMayCutAResultAtTheRowLimitOnlyWhenItsPublisherSaysSo() throws Exception {
+    Publisher.Request base = req("sales", "orders", "/public/sales/orders.hpl");
+    ServiceDefinition plain = publisher.publish(base).definition();
+    assertFalse(plain.cutsAtRowLimit(), "the default fails the query");
+    assertFalse(Files.readString(repo.resolve("public/sales/orders.hds")).contains("onRowLimit"),
+        "the default isn't written, so older servers read the file as before");
+    Publisher.Request cut = new Publisher.Request(base.project(), base.name(), base.description(), base.pipelinePath(),
+        base.pipelineVersion(), base.step(), base.fields(), base.declared(), base.parameters(), base.lineage(),
+        base.cache(), base.user(), base.sources(), base.columnParameters(), "cut");
+    publisher.publish(cut);
+    assertTrue(Files.readString(repo.resolve("public/sales/orders.hds")).contains("\"onRowLimit\" : \"cut\""));
+    assertTrue(catalog.get("sales", "orders").orElseThrow().definition().cutsAtRowLimit());
+    assertTrue(DefinitionJson.read(Files.readAllBytes(repo.resolve("public/sales/orders.hds"))).cutsAtRowLimit());
+    Publisher.Request fail = new Publisher.Request(base.project(), base.name(), base.description(),
+        base.pipelinePath(), base.pipelineVersion(), base.step(), base.fields(), base.declared(), base.parameters(),
+        base.lineage(), base.cache(), base.user(), base.sources(), base.columnParameters(), "fail");
+    assertFalse(publisher.publish(fail).definition().cutsAtRowLimit());
+    Publisher.Request bad = new Publisher.Request(base.project(), base.name(), base.description(),
+        base.pipelinePath(), base.pipelineVersion(), base.step(), base.fields(), base.declared(), base.parameters(),
+        base.lineage(), base.cache(), base.user(), base.sources(), base.columnParameters(), "truncate");
+    assertEquals("HDS-DEFINITION", assertThrows(PublishException.class, () -> publisher.publish(bad)).code());
+  }
+
   /** Polling the repository (the server plugin): unchanged files aren't read again, and the version only moves on a change. */
   @Test
   void refreshReadsOnlyWhatChanged() throws Exception {

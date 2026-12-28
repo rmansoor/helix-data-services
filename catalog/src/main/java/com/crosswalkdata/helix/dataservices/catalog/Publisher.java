@@ -19,7 +19,17 @@ public final class Publisher {
                         String step, List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
                         List<ServiceDefinition.Parameter> parameters, List<ServiceDefinition.Lineage> lineage,
                         ServiceDefinition.Cache cache, String user, List<ServiceDefinition.SourcePlan> sources,
-                        List<ServiceDefinition.ColumnParameter> columnParameters) {
+                        List<ServiceDefinition.ColumnParameter> columnParameters, String onRowLimit) {
+
+    /** A request whose service fails a query at the row limit (the default). */
+    public Request(String project, String name, String description, String pipelinePath, String pipelineVersion,
+                   String step, List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
+                   List<ServiceDefinition.Parameter> parameters, List<ServiceDefinition.Lineage> lineage,
+                   ServiceDefinition.Cache cache, String user, List<ServiceDefinition.SourcePlan> sources,
+                   List<ServiceDefinition.ColumnParameter> columnParameters) {
+      this(project, name, description, pipelinePath, pipelineVersion, step, fields, declared, parameters, lineage,
+          cache, user, sources, columnParameters, null);
+    }
 
     /** A request without a push-down plan. */
     public Request(String project, String name, String description, String pipelinePath, String pipelineVersion,
@@ -27,7 +37,7 @@ public final class Publisher {
                    List<ServiceDefinition.Parameter> parameters, List<ServiceDefinition.Lineage> lineage,
                    ServiceDefinition.Cache cache, String user) {
       this(project, name, description, pipelinePath, pipelineVersion, step, fields, declared, parameters, lineage,
-          cache, user, null, null);
+          cache, user, null, null, null);
     }
   }
 
@@ -132,8 +142,16 @@ public final class Publisher {
     ServiceDefinition def = new ServiceDefinition(ServiceDefinition.FORMAT, r.name(), project, r.description(),
         new ServiceDefinition.PipelineRef(r.pipelinePath(), r.pipelineVersion()), r.step(), columns, r.parameters(),
         r.lineage(), r.cache() == null ? ServiceDefinition.Cache.DEFAULT : r.cache(), r.user(), clock.instant(),
-        r.sources(), r.columnParameters());
+        r.sources(), r.columnParameters(), validRowLimit(r.onRowLimit()));
     return new Result(def, path, List.copyOf(warnings));
+  }
+
+  private static String validRowLimit(String onRowLimit) {
+    if (onRowLimit == null || onRowLimit.isBlank() || onRowLimit.equals("fail")) return null;
+    if (!onRowLimit.equals(ServiceDefinition.CUT_AT_ROW_LIMIT)) {
+      throw new PublishException("HDS-DEFINITION", "onRowLimit must be fail or cut, not " + onRowLimit);
+    }
+    return onRowLimit;
   }
 
   /** Unpublishes: deletes the definition file. The pipeline is not touched. */

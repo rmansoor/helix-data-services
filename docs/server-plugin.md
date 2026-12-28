@@ -169,6 +169,20 @@ A scan that reaches `scan.maxRows`, `scan.maxBytes` or `scan.maxSeconds` (or Tra
 query with `HDS-ROW-LIMIT`: the result would be cut, and Helix never returns part of a result as if it were all of it.
 JDBC `setMaxRows` is different: it returns exactly that many rows, as JDBC defines.
 
+A service published with **"Return the rows up to the limit, with a warning"** (`onRowLimit: cut` in its `.hds`,
+CWDI-517) answers differently when its scan reaches `scan.maxRows` (rows only; the byte and time limits still fail):
+
+- the query gets the rows read up to the limit and completes;
+- the Helix JDBC driver reports an `SQLWarning` (SQLSTATE `01000`, message `WARN-ROW-LIMIT: the result is cut: the
+  scan of PROJECT.NAME stopped at its row limit …`) on the statement and the result set, once the last batch is read;
+- REST results end with a `warning` in the NDJSON end line and `end; warning=WARN-ROW-LIMIT` in the
+  `Helix-Query-Status` trailer;
+- the query history records the outcome `WARN-ROW-LIMIT` (the audit line counts it as answered).
+
+This works only for scans that run as runs of the server (Studio Pipelines), not for scans sent to Tray directly.
+Clients that read only rows (the Arrow Flight SQL JDBC/ODBC drivers, and Excel or Power BI through ODBC) don't see the
+warning. Leave the option off for services those clients use when a cut result would mislead.
+
 ## Administration page
 
 Administration > Data services (CWDI-501) is the plugin's own page, added by an overlay in `plugin.xml`; without the

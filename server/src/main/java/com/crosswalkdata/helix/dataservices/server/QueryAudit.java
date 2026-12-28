@@ -41,7 +41,8 @@ final class QueryAudit implements QueryHistory {
   }
 
   static HelixServer.AuditOutcome outcome(String code) {
-    if (code == null || code.equals("OK")) return HelixServer.AuditOutcome.OK;
+    // a result cut at a row limit (CWDI-517) was still answered as the service allows; the detail names the outcome
+    if (code == null || code.equals("OK") || code.startsWith("WARN-")) return HelixServer.AuditOutcome.OK;
     return REFUSALS.contains(code) ? HelixServer.AuditOutcome.REFUSED : HelixServer.AuditOutcome.FAILED;
   }
 

@@ -31,9 +31,12 @@ paths:
         - `application/x-ndjson` (default): the first line is `{"queryId", "columns": [{name, type, nullable}]}`,
           then one JSON array per row, and the last line is `{"end": true, "queryId", "rows", "millis"}` or, when the
           query failed midway, `{"error": {"code", "message"}, "queryId", "rows", "millis"}`. A result without either
-          last line was cut off.
+          last line was cut off. For a service published with `onRowLimit: cut`, a scan that reaches its row limit
+          returns the rows read up to there, and the end line then has
+          `"warning": {"code": "WARN-ROW-LIMIT", "message"}` naming the service (CWDI-517).
         - `text/csv`: RFC 4180, a header row, `\r\n` line ends, NULL as an empty field. How it ended is in the
-          `Helix-Query-Status` trailer (`end; rows=…; queryId=…` or `error; code=…; rows=…; queryId=…`) and in the
+          `Helix-Query-Status` trailer (`end; rows=…; queryId=…`, `end; warning=WARN-ROW-LIMIT; rows=…; queryId=…`
+          for a result cut at a row limit, or `error; code=…; rows=…; queryId=…`) and in the
           history. Clients that can't read trailers should use NDJSON or Arrow when a short result matters.
         - `application/vnd.apache.arrow.stream`: the Arrow IPC stream. On a failure midway the outcome is in the
           `Helix-Query-Status` trailer and the stream ends with an incomplete message (continuation marker and a
@@ -232,6 +235,12 @@ components:
               type: { type: string }
               default: { type: [string, 'null'] }
         cache: { type: [object, 'null'], description: The service's result cache settings. }
+        onRowLimit:
+          type: string
+          enum: [fail, cut]
+          description: >-
+            What a query gets when a scan of the service reaches its row limit: `fail` (HDS-ROW-LIMIT, the default)
+            or `cut` (the rows read up to there, with a WARN-ROW-LIMIT warning).
     Problem:
       type: object
       description: RFC 9457 problem details, with the Helix error code.

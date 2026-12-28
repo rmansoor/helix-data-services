@@ -109,6 +109,25 @@ public final class RunningQuery implements AutoCloseable {
     return out;
   }
 
+  /** The history outcome of a query whose result was cut at a scan's row limit (CWDI-517). */
+  public static final String CUT_OUTCOME = "WARN-ROW-LIMIT";
+
+  /**
+   * The warning for a result that a scan cut at its row limit (CWDI-517): which services' scans stopped there. Null
+   * for a whole result. Ask after the result has ended: a scan says it was cut when its source's end comes.
+   */
+  public String cutWarning() {
+    List<String> cut = new ArrayList<>();
+    for (PlannedQuery.ScanPlan sp : plan.scans()) {
+      ServiceScan s = scans.get(sp.relation());
+      String name = sp.service().definition().qualifiedName();
+      if (s != null && s.stats().cut && !cut.contains(name)) cut.add(name);
+    }
+    if (cut.isEmpty()) return null;
+    return "the result is cut: the scan of " + String.join(" and of ", cut) + " stopped at its row limit, so only "
+        + "the rows read up to there are in it";
+  }
+
   public long maxSpillBytes() {
     return maxSpillBytes.get();
   }

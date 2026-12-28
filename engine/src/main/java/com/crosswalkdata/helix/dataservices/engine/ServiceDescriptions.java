@@ -48,6 +48,7 @@ public final class ServiceDescriptions {
     }
     out.put("parameters", params);
     out.put("cache", d.cache());
+    out.put("onRowLimit", d.cutsAtRowLimit() ? ServiceDefinition.CUT_AT_ROW_LIMIT : "fail");
     return out;
   }
 }

@@ -148,8 +148,14 @@ public final class TrayServiceSources implements ServiceSources {
     void cancel();
   }
 
-  /** How a scan ended: the rows its source says it sent, and what it did with the push-down. */
-  public record End(long rows, String pushDown) {
+  /**
+   * How a scan ended: the rows its source says it sent, what it did with the push-down, and whether it stopped at its
+   * row limit with the rows read up to there (CWDI-517; only when the scan asked for that).
+   */
+  public record End(long rows, String pushDown, boolean cut) {
+    public End(long rows, String pushDown) {
+      this(rows, pushDown, false);
+    }
   }
 
   /** Why a scan failed, as words that follow "the scan of SERVICE". */
@@ -482,6 +488,7 @@ public final class TrayServiceSources implements ServiceSources {
         }
         pushDown = end.pushDown();
         stats.pushDown = end.pushDown();
+        stats.cut = end.cut();
         stats.finished = true;
       }
 
