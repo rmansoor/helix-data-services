@@ -70,8 +70,12 @@ class ResultCacheTest {
   record Run(List<List<String>> rows, List<QueryHistory.Scan> scans) {}
 
   Run run(String sql, Object... params) throws Exception {
+    return runAs("ann", sql, params);
+  }
+
+  Run runAs(String user, String sql, Object... params) throws Exception {
     PlannedQuery p = engine.prepare(sql, QueryContext.ALL);
-    try (RunningQuery rq = engine.execute(p, List.of(params), allocator, Duration.ZERO, 0, "ann")) {
+    try (RunningQuery rq = engine.execute(p, List.of(params), allocator, Duration.ZERO, 0, user)) {
       List<List<String>> rows = Fixture.read(rq.result());
       return new Run(rows, rq.historyScans());
     }
@@ -134,6 +138,46 @@ class ResultCacheTest {
   }
 
   @Test
+  void twoUsersNeverShareAnEntryEvenWhenTheirScansAreTheSame() throws Exception {
+    // The scan runs as the caller: bob may reach fewer rows (another connection, a rule, a variable).
+    GeneratedData bobs = GeneratedData.orders(1_000);
+    List<String> openedFor = new java.util.concurrent.CopyOnWriteArrayList<>();
+    ServiceSources perUser = new ServiceSources() {
+      @Override
+      public ServiceScan open(ServiceCatalog.Entry e, com.crosswalkdata.helix.dataservices.pushdown.ScanRequest r,
+                              BufferAllocator a) throws IOException {
+        return open(e, r, a, null);
+      }
+
+      @Override
+      public ServiceScan open(ServiceCatalog.Entry e, com.crosswalkdata.helix.dataservices.pushdown.ScanRequest r,
+                              BufferAllocator a, String user) throws IOException {
+        openedFor.add(user);
+        return "bob".equals(user) ? bobs.open(r, a, 0) : fx.sources.open(e, r, a);
+      }
+    };
+    engine.close();
+    cache.close();
+    cache = new ResultCache(perUser, ResultCache.Settings.defaults(dir.resolve("cache")), allocator, clock);
+    engine = new QueryEngine(fx.catalog, cache, EngineSettings.defaults(dir.resolve("work")).withSlots(16)
+        .withAdmission(0, 0));
+
+    Run ann = runAs("ann", BY_REGION);
+    Run bob = runAs("bob", BY_REGION);
+    assertEquals(ResultCache.MISS, how(bob), "ann's entry is not bob's");
+    assertFalse(ann.rows().equals(bob.rows()), "each got the rows of their own scan");
+    // a wider entry of ann's doesn't answer bob either
+    runAs("ann", "SELECT region, status, quantity FROM orders");
+    assertEquals(ResultCache.MISS, how(runAs("bob", "SELECT region, quantity FROM orders WHERE status = 'shipped'")));
+    // each still hits their own
+    assertEquals(ResultCache.HIT, how(runAs("ann", BY_REGION)));
+    Run bobAgain = runAs("bob", BY_REGION);
+    assertEquals(ResultCache.HIT, how(bobAgain));
+    assertEquals(bob.rows(), bobAgain.rows());
+    assertEquals(List.of("ann", "bob", "ann", "bob"), openedFor, "every scan ran as its caller");
+  }
+
+  @Test
   void aNarrowerEntryDoesNotAnswerAWiderQuery() throws Exception {
     run("SELECT region FROM orders WHERE status = 'shipped'");
     Run wider = run("SELECT region FROM orders");
@@ -148,6 +192,8 @@ class ResultCacheTest {
         List.of(), 100L);
     ResultCache.Key limited = ResultCache.Key.of(orders, base);
     assertTrue(limited.answers(ResultCache.Key.of(orders, base.withLimit(10L))));
+    assertFalse(ResultCache.Key.of(orders, base, "ann").answers(ResultCache.Key.of(orders, base.withLimit(10L), "bob")));
+    assertTrue(ResultCache.Key.of(orders, base, "ann").answers(ResultCache.Key.of(orders, base.withLimit(10L), "ann")));
     assertFalse(limited.answers(ResultCache.Key.of(orders, base.withLimit(1000L))));
     assertFalse(limited.answers(ResultCache.Key.of(orders, new com.crosswalkdata.helix.dataservices.pushdown
         .ScanRequest("main", "orders", List.of("region"), List.of(), null))));

@@ -45,7 +45,12 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * sources.
  *
  * <ul>
- *   <li><b>Key:</b> the service and its catalog stamp (so its published version and definition), the scan request
+ *   <li><b>Per user:</b> a scan runs as the querying user (a server run made as them, or a Tray scan on their
+ *       behalf), so what it returns can depend on who asks: their access to connections and files, rules, variables
+ *       such as the user name. Entries are therefore never shared between users: the user is part of the key, and a
+ *       wider entry answers only the same user. (Should services one day run as their publisher, entries of those could
+ *       be shared; until then, never.)</li>
+ *   <li><b>Key:</b> the user, the service and its catalog stamp (so its published version and definition), the scan request
  *       after push-down (columns, filters, limit) and the parameter values. A source fingerprint joins the key when
  *       sources offer one.</li>
  *   <li><b>Lookup:</b> the same key first, complete or still filling; then a complete entry of the same service, stamp
@@ -154,7 +159,7 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
       return s;
     }
     Schema expected = ArrowTypes.sourceSchema(service.definition(), request.columns());
-    Key key = Key.of(service, request);
+    Key key = Key.of(service, request, user);
     Entry e;
     String how;
     synchronized (this) {
@@ -351,22 +356,29 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
   /**
    * What makes two scans the same. Values in filters and parameters are part of it but never shown: the id is a hash.
    */
-  record Key(String id, String service, String stamp, String version, List<String> columns, Set<String> filters,
-             Long limit, String parameters) {
+  record Key(String id, String user, String service, String stamp, String version, List<String> columns,
+             Set<String> filters, Long limit, String parameters) {
 
+    /** A key for scans without a caller (tests, tools): only shared with other scans without one. */
     static Key of(ServiceCatalog.Entry service, ScanRequest r) {
+      return of(service, r, null);
+    }
+
+    static Key of(ServiceCatalog.Entry service, ScanRequest r, String user) {
       String name = service.definition().qualifiedName().toLowerCase(java.util.Locale.ROOT);
       Set<String> filters = new HashSet<>();
       for (ScanRequest.PushedFilter f : r.filters()) filters.add(canonical(f));
       String params = new TreeMap<>(r.parameters()).toString();
-      String text = name + "\n" + service.stamp() + "\n" + service.definition().publishedAt() + "\n" + r.columns() + "\n" + new java.util.TreeSet<>(filters)
+      String who = user == null ? "" : "user:" + user;
+      String text = who + "\n" + name + "\n" + service.stamp() + "\n" + service.definition().publishedAt() + "\n" + r.columns() + "\n" + new java.util.TreeSet<>(filters)
           + "\n" + r.limit() + "\n" + params;
-      return new Key(sha256(text), name, service.stamp() + "@" + service.definition().publishedAt(), service.definition().pipeline().version(),
+      return new Key(sha256(text), who, name, service.stamp() + "@" + service.definition().publishedAt(), service.definition().pipeline().version(),
           List.copyOf(r.columns()), Set.copyOf(filters), r.limit(), params);
     }
 
     /** Whether an entry with this key holds every row a scan with {@code k} may need. */
     boolean answers(Key k) {
+      if (!user.equals(k.user)) return false; // never across users: the scan ran as this one
       if (!service.equals(k.service) || !stamp.equals(k.stamp) || !parameters.equals(k.parameters)) return false;
       if (!columns.containsAll(k.columns) || !k.filters.containsAll(filters)) return false;
       if (limit == null) return true;

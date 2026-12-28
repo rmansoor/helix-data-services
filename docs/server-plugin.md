@@ -94,7 +94,10 @@ Design 5.5 (CWDI-497). `ResultCache` sits in front of the scan sources and keeps
 the plugin's work folder (`cache/`, emptied at start). It caches scans, not query results: the engine still runs the
 whole query over what the scan returns.
 
-- **Key:** the service, its definition file's stamp and publish time, the scan request after push-down (columns,
+- **Per user:** a scan runs as the querying user (a server run made as them, or a Tray scan on their behalf), so its
+  rows can depend on who asks. Entries are never shared between users: the user is in the key, and a wider entry
+  answers only the same user.
+- **Key:** the user, the service, its definition file's stamp and publish time, the scan request after push-down (columns,
   filters with their values' types, limit) and the parameter values. Values never show anywhere: the key is a hash.
 - **Lookup:** the same key, complete or still filling; else a complete entry of the same service, publish and
   parameters with every column asked, no filter the query lacks, and no limit (a limited entry answers only the same
