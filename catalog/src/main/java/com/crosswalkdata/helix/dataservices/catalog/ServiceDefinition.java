@@ -23,9 +23,16 @@ public record ServiceDefinition(
     String publishedBy,
     Instant publishedAt,
     List<SourcePlan> sources,
-    List<ColumnParameter> columnParameters) {
+    List<ColumnParameter> columnParameters,
+    String onRowLimit) {
 
   public static final int FORMAT = 1;
+
+  /**
+   * {@link #onRowLimit()} for a service whose scans may stop at the row limit and return the rows read up to there,
+   * with a warning (CWDI-517). Any other value, or none, fails the query with HDS-ROW-LIMIT.
+   */
+  public static final String CUT_AT_ROW_LIMIT = "cut";
 
   public ServiceDefinition {
     columns = columns == null ? List.of() : List.copyOf(columns);
@@ -33,6 +40,21 @@ public record ServiceDefinition(
     lineage = lineage == null ? List.of() : List.copyOf(lineage);
     sources = sources == null ? List.of() : List.copyOf(sources);
     columnParameters = columnParameters == null ? List.of() : List.copyOf(columnParameters);
+    onRowLimit = CUT_AT_ROW_LIMIT.equals(onRowLimit) ? onRowLimit : null; // the default (fail) is not written
+  }
+
+  /** A definition published before CWDI-517: a query that reaches the row limit fails. */
+  public ServiceDefinition(int format, String name, String project, String description, PipelineRef pipeline,
+                           String step, List<Column> columns, List<Parameter> parameters, List<Lineage> lineage,
+                           Cache cache, String publishedBy, Instant publishedAt, List<SourcePlan> sources,
+                           List<ColumnParameter> columnParameters) {
+    this(format, name, project, description, pipeline, step, columns, parameters, lineage, cache, publishedBy,
+        publishedAt, sources, columnParameters, null);
+  }
+
+  /** Whether a scan that reaches its row limit returns the rows read up to there, with a warning (CWDI-517). */
+  public boolean cutsAtRowLimit() {
+    return CUT_AT_ROW_LIMIT.equals(onRowLimit);
   }
 
   /** A definition without a push-down plan: nothing is pushed into the pipeline's sources. */

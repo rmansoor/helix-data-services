@@ -239,6 +239,25 @@ class RestQueriesTest {
         "every failure is in the history");
   }
 
+  @Test
+  void aResultCutAtARowLimitEndsWithAWarning() throws Exception {
+    fx.cutAt.put("orders", 250L);
+    String all = "{\"sql\":\"SELECT order_id FROM orders ORDER BY order_id\"}";
+    String[] nd = run2(all, RestQueries.Format.NDJSON).split("\n");
+    JsonNode last = JSON.readTree(nd[nd.length - 1]);
+    assertTrue(last.path("end").asBoolean(), nd[nd.length - 1]);
+    assertEquals(250, last.path("rows").asLong());
+    assertEquals("WARN-ROW-LIMIT", last.path("warning").path("code").asText());
+    assertTrue(last.path("warning").path("message").asText().contains("main.orders stopped at its row limit"));
+
+    RestQueries.Started s = rest.start("ann", RestQueries.parse(body(all)));
+    RestQueries.Outcome o = rest.write(s, RestQueries.Format.CSV, new ByteArrayOutputStream());
+    assertTrue(o.ok() && o.warned());
+    assertEquals("end; warning=WARN-ROW-LIMIT; rows=250; queryId=" + s.query().id, RestQueries.status(o, s.query().id));
+    assertEquals(2, history.stream().filter(h -> h.outcome().equals("WARN-ROW-LIMIT")).count());
+    fx.cutAt.remove("orders");
+  }
+
   String run2(String request, RestQueries.Format f) throws IOException {
     RestQueries.Started s = rest.start("ann", RestQueries.parse(body(request)));
     ByteArrayOutputStream out = new ByteArrayOutputStream();

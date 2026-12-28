@@ -420,6 +420,8 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
     volatile IOException failure;
     volatile boolean doomed;
     volatile String pushDown;
+    /** The scan stopped at its row limit (CWDI-517): every query served from this entry gets the same warning. */
+    volatile boolean cut;
     int readers;
     Instant lastUsed;
     ServiceScan source;
@@ -467,6 +469,7 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
           written(out);
         }
         pushDown = scan.stats().pushDown;
+        cut = scan.stats().cut;
         finish(State.COMPLETE, null);
       } catch (IOException | RuntimeException e) {
         finish(State.FAILED, e instanceof IOException io ? io : new IOException(e.getMessage(), e));
@@ -648,8 +651,9 @@ public final class ResultCache implements ServiceSources, AutoCloseable {
                 entry.failure);
           }
           if (end != State.COMPLETE) throw new IOException("the scan ended early");
-          stats.finished = true;
+          stats.cut = entry.cut;
           stats.pushDown = stats.cache.equals(HIT) ? null : entry.pushDown;
+          stats.finished = true;
           return false;
         }
         VectorSchemaRoot from = stream.getVectorSchemaRoot();

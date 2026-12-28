@@ -302,10 +302,17 @@ final class RestQueries {
     }
   }
 
-  /** How a result ended, for the trailer and the NDJSON last line. */
+  /**
+   * How a result ended, for the trailer and the NDJSON last line. A result cut at a scan's row limit (CWDI-517) is
+   * answered, with a warning: its code is {@code WARN-ROW-LIMIT} and its message says which scan stopped.
+   */
   record Outcome(String code, String message, long rows, long millis) {
     boolean ok() {
-      return code.equals("OK");
+      return code.equals("OK") || warned();
+    }
+
+    boolean warned() {
+      return code.startsWith("WARN-");
     }
   }
 
@@ -385,6 +392,11 @@ final class RestQueries {
         }
         default -> throw new IllegalStateException(String.valueOf(format));
       }
+      String cut = rq.cutWarning(); // the whole result was read, so every scan has said whether it was cut
+      if (cut != null) {
+        code = RunningQuery.CUT_OUTCOME;
+        message = cut;
+      }
     } catch (Throwable e) {
       EngineException ee = rq.translate(clientGone(e) ? new EngineException("HDS-CANCELLED",
           "the client went away") : e);
@@ -412,6 +424,7 @@ final class RestQueries {
       Map<String, Object> last = new LinkedHashMap<>();
       if (o.ok()) {
         last.put("end", true);
+        if (o.warned()) last.put("warning", Map.of("code", code, "message", String.valueOf(message)));
       } else {
         last.put("error", Map.of("code", code, "message", String.valueOf(message)));
       }
@@ -439,9 +452,13 @@ final class RestQueries {
    */
   static final byte[] INCOMPLETE = {(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff, 0, 0, 1, 0};
 
-  /** The trailer value: {@code end; rows=8; queryId=3} or {@code error; code=HDS-SCAN-FAILED; rows=2; queryId=3}. */
+  /**
+   * The trailer value: {@code end; rows=8; queryId=3}, {@code end; warning=WARN-ROW-LIMIT; rows=8; queryId=3} for a
+   * cut result, or {@code error; code=HDS-SCAN-FAILED; rows=2; queryId=3}.
+   */
   static String status(Outcome o, long queryId) {
-    return (o.ok() ? "end" : "error; code=" + o.code()) + "; rows=" + o.rows() + "; queryId=" + queryId;
+    return (o.warned() ? "end; warning=" + o.code() : o.ok() ? "end" : "error; code=" + o.code()) + "; rows="
+        + o.rows() + "; queryId=" + queryId;
   }
 
   private static boolean next(Started s, RunningQuery rq) throws IOException {

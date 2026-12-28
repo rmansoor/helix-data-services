@@ -54,11 +54,21 @@ public final class Fixture {
     sources = (entry, request, allocator) -> {
       GeneratedData d = data.get(entry.definition().name());
       if (d == null) throw new IOException("no data for " + entry.definition().qualifiedName());
-      return d.open(request, allocator, failAfter.getOrDefault(entry.definition().name(), 0));
+      Long cut = cutAt.get(entry.definition().name());
+      if (cut == null || request.limit() != null && request.limit() <= cut) {
+        return d.open(request, allocator, failAfter.getOrDefault(entry.definition().name(), 0));
+      }
+      // a source that stops at its row limit and says the scan was cut (CWDI-517)
+      ServiceScan s = d.open(new com.crosswalkdata.helix.dataservices.pushdown.ScanRequest(request.project(),
+          request.service(), request.columns(), request.filters(), cut, request.parameters()), allocator, 0);
+      s.stats().cut = true;
+      return s;
     };
   }
 
   public final Map<String, Integer> failAfter = new ConcurrentHashMap<>();
+  /** Services whose scans stop after this many rows and say they were cut at their row limit (CWDI-517). */
+  public final Map<String, Long> cutAt = new ConcurrentHashMap<>();
 
   void publishOrders(String project, String name, List<ServiceDefinition.Lineage> lineage) {
     publish(project, name, "/public/" + project + "/" + name + ".hpl", List.of(

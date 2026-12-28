@@ -1,6 +1,7 @@
 package com.crosswalkdata.helix.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -178,6 +179,49 @@ class HelixDriverTest {
       assertFalse(rs.next());
       assertEquals(ResultSet.TYPE_FORWARD_ONLY, rs.getType());
       assertThrows(SQLException.class, rs::previous);
+    }
+  }
+
+  @Test
+  void aResultCutAtARowLimitCarriesAWarning() throws Exception {
+    t.fx.cutAt.put("orders", 300L);
+    List<String> outcomes = new java.util.concurrent.CopyOnWriteArrayList<>();
+    t.engine.history(new com.crosswalkdata.helix.dataservices.engine.QueryHistory() {
+      @Override
+      public void record(Entry e) {
+        outcomes.add(e.outcome());
+      }
+
+      @Override
+      public List<Entry> read(java.time.Instant from, java.time.Instant to, String user, int limit) {
+        return List.of();
+      }
+    });
+    try (Connection c = connect("analyst"); Statement st = c.createStatement()) {
+      int n = 0;
+      try (ResultSet rs = st.executeQuery("SELECT order_id FROM orders ORDER BY order_id")) {
+        assertNull(rs.getWarnings(), "the warning comes with the last batch");
+        while (rs.next()) n++;
+        java.sql.SQLWarning w = rs.getWarnings();
+        assertNotNull(w, "the result says it is cut");
+        assertEquals("01000", w.getSQLState());
+        assertTrue(w.getMessage().startsWith("WARN-ROW-LIMIT: the result is cut: the scan of main.orders stopped at "
+            + "its row limit"), w.getMessage());
+      }
+      assertEquals(300, n, "the rows read up to the limit");
+      assertNotNull(st.getWarnings(), "the statement has it too");
+      // the server records the query just after the stream's end
+      assertTrue(FlightTestSupport.eventually(() -> outcomes.contains("WARN-ROW-LIMIT"),
+          java.time.Duration.ofSeconds(5)), "the history says the result was cut: " + outcomes);
+      t.fx.cutAt.remove("orders");
+      try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM orders")) {
+        assertTrue(rs.next());
+        assertNull(rs.getWarnings());
+      }
+      assertNull(st.getWarnings(), "a new run starts without the last one's warnings");
+    } finally {
+      t.fx.cutAt.remove("orders");
+      t.engine.history(null);
     }
   }
 

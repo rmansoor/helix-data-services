@@ -38,5 +38,10 @@ public interface ServiceScan extends AutoCloseable {
     public volatile String pushDown;
     /** How the result cache served the scan ({@link ResultCache#HIT} and the others); null without a cache. */
     public volatile String cache;
+    /**
+     * The scan stopped at its row limit and returned the rows read up to there (CWDI-517, only for a service that
+     * asks for it): the query's result is cut and the caller must be told. False for a whole scan.
+     */
+    public volatile boolean cut;
   }
 }

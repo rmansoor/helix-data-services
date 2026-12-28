@@ -485,7 +485,13 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
         if (more) {
           listener.putNext();
         } else {
-          listener.putNext(endRecord(rq.id, rows, batches, started));
+          // the whole result has been read, so every scan it needed has ended and said whether it was cut
+          String cut = rq.cutWarning();
+          if (cut != null) {
+            outcome = RunningQuery.CUT_OUTCOME;
+            message = cut;
+          }
+          listener.putNext(endRecord(rq.id, rows, batches, started, cut));
         }
       } while (more);
       listener.completed();
@@ -548,9 +554,31 @@ public final class HelixFlightSqlProducer extends NoOpFlightSqlProducer implemen
     }
   }
 
-  private ArrowBuf endRecord(long queryId, long rows, int batches, long started) {
-    byte[] json = ("{\"end\":true,\"queryId\":" + queryId + ",\"rows\":" + rows + ",\"batches\":" + batches
-        + ",\"millis\":" + (System.nanoTime() - started) / 1_000_000 + "}").getBytes(StandardCharsets.UTF_8);
+  /**
+   * The last batch's app metadata: the query's id, rows, batches and time, and for a result cut at a scan's row limit
+   * (CWDI-517) a warning: {@code "warning":{"code":"WARN-ROW-LIMIT","message":...}}. The Helix JDBC driver turns that
+   * into an SQLWarning; the message names services, never values.
+   */
+  public static byte[] endJson(long queryId, long rows, int batches, long millis, String cutWarning) {
+    StringBuilder b = new StringBuilder("{\"end\":true,\"queryId\":").append(queryId).append(",\"rows\":").append(rows)
+        .append(",\"batches\":").append(batches).append(",\"millis\":").append(millis);
+    if (cutWarning != null) {
+      b.append(",\"warning\":{\"code\":\"").append(RunningQuery.CUT_OUTCOME).append("\",\"message\":")
+          .append(quote(cutWarning)).append('}');
+    }
+    return b.append('}').toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  private static String quote(String s) {
+    try {
+      return JSON.writeValueAsString(s);
+    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private ArrowBuf endRecord(long queryId, long rows, int batches, long started, String cutWarning) {
+    byte[] json = endJson(queryId, rows, batches, (System.nanoTime() - started) / 1_000_000, cutWarning);
     ArrowBuf buf = allocator.buffer(json.length);
     buf.setBytes(0, json);
     buf.writerIndex(json.length);

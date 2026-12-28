@@ -28,6 +28,8 @@ class HelixStatement implements Statement {
   private volatile FlightStream stream;
   private ResultSet resultSet;
   private boolean closeOnCompletion;
+  /** This statement's warnings since it last ran (CWDI-517: a result cut at a row limit). */
+  private volatile SQLWarning warnings;
 
   HelixStatement(HelixConnection connection) {
     this.connection = connection;
@@ -50,6 +52,7 @@ class HelixStatement implements Statement {
   }
 
   Run newRun() {
+    warnings = null; // each run starts without the last one's warnings
     return new Run(queryTimeout > 0 ? Duration.ofSeconds(queryTimeout) : null, System.nanoTime(), maxRows);
   }
 
@@ -346,12 +349,19 @@ class HelixStatement implements Statement {
   @Override
   public SQLWarning getWarnings() throws SQLException {
     checkOpen();
-    return null;
+    return warnings;
   }
 
   @Override
   public void clearWarnings() throws SQLException {
     checkOpen();
+    warnings = null;
+  }
+
+  /** A warning from the server for the current result. */
+  synchronized void warn(SQLWarning w) {
+    if (warnings == null) warnings = w;
+    else warnings.setNextWarning(w);
   }
 
   // ------------------------------------------------------------------ life

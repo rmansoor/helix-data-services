@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -80,7 +81,11 @@ final class ServerRunSources implements ServiceSources {
     }
     ServiceDefinition d = service.definition();
     WorkerPushDown.Plan plan = WorkerPushDown.plan(d, request);
-    String scanJson = JSON.writeValueAsString(TrayServiceSources.scan(d, request, plan, user));
+    Map<String, Object> scanBody = new java.util.LinkedHashMap<>(TrayServiceSources.scan(d, request, plan, user));
+    // CWDI-517: at the row limit, the rows read up to there with a warning instead of HDS-ROW-LIMIT. Tray takes this
+    // for runs of the server only, so it goes here and not into scans sent to Tray directly.
+    if (d.cutsAtRowLimit()) scanBody.put("cutAtRowLimit", true);
+    String scanJson = JSON.writeValueAsString(scanBody);
     ServerRunScans.Request q;
     try {
       q = new ServerRunScans.Request(user, d.qualifiedName(), d.project(), d.pipeline().path(),
@@ -139,7 +144,7 @@ final class ServerRunSources implements ServiceSources {
     public TrayServiceSources.End end(InputStream in) throws IOException {
       try {
         ServerRunScans.Outcome o = scan.finish();
-        return new TrayServiceSources.End(o.rows(), o.pushDown());
+        return new TrayServiceSources.End(o.rows(), o.pushDown(), cut(o));
       } catch (ServerRunScans.ScanException e) {
         throw e.reason() == ServerRunScans.ScanException.Reason.LIMIT ? new TrayServiceSources.LimitReached(words(e))
             : new TrayServiceSources.Failed(words(e));
@@ -151,6 +156,18 @@ final class ServerRunSources implements ServiceSources {
       stopped = true;
       ServerRunScans.Scan s = scan;
       if (s != null) s.close(); // stops it when it hasn't ended; else only lets go
+    }
+
+    /**
+     * Whether the scan was cut at its row limit. A server whose helix-plugin-core predates CWDI-517 has no such
+     * answer; its provider never cuts a scan (it fails at the limit), so false is right there.
+     */
+    static boolean cut(ServerRunScans.Outcome o) {
+      try {
+        return o.cut();
+      } catch (LinkageError e) {
+        return false;
+      }
     }
 
     /** The service's reason, as words that follow "the scan of SERVICE". */

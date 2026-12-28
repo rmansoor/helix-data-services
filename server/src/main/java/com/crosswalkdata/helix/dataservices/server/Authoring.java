@@ -50,7 +50,14 @@ final class Authoring {
   /** What the author sends: the service as the panel shows it. */
   record Draft(String pipeline, String step, String project, String name, String description,
                List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
-               Map<String, List<String>> sourceFields, ServiceDefinition.Cache cache) {}
+               Map<String, List<String>> sourceFields, ServiceDefinition.Cache cache, String onRowLimit) {
+
+    Draft(String pipeline, String step, String project, String name, String description, List<PipelineField> fields,
+          Map<String, TypeMapping.Declared> declared, Map<String, List<String>> sourceFields,
+          ServiceDefinition.Cache cache) {
+      this(pipeline, step, project, name, description, fields, declared, sourceFields, cache, null);
+    }
+  }
 
   /** The checked draft: its definition, where it would be written, and what the author should know. */
   record Checked(ServiceDefinition definition, String path, List<String> warnings, boolean replaces) {}
@@ -131,6 +138,7 @@ final class Authoring {
       ServiceDefinition.Cache c = e.definition().cache() == null ? ServiceDefinition.Cache.DEFAULT
           : e.definition().cache();
       m.put("cache", Map.of("enabled", c.enabled(), "ttlSeconds", c.ttlSeconds()));
+      m.put("onRowLimit", e.definition().cutsAtRowLimit() ? ServiceDefinition.CUT_AT_ROW_LIMIT : "fail");
       out.add(m);
     }
     out.sort(Comparator.comparing(m -> String.valueOf(m.get("name")), String.CASE_INSENSITIVE_ORDER));
@@ -341,7 +349,7 @@ final class Authoring {
                                            List<ServiceDefinition.SourcePlan> sources) {
     return new Publisher.Request(d.project(), d.name(), d.description(), d.pipeline(), version, d.step(), d.fields(),
         d.declared() == null ? Map.of() : d.declared(), List.of(), lineage, d.cache(), user,
-        sources == null || sources.isEmpty() ? null : sources, null);
+        sources == null || sources.isEmpty() ? null : sources, null, d.onRowLimit());
   }
 
   private static Refused notFound(String pipeline) {

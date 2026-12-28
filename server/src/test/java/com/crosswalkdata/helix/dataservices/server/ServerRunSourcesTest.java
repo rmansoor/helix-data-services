@@ -2,6 +2,7 @@ package com.crosswalkdata.helix.dataservices.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -142,6 +143,10 @@ class ServerRunSourcesTest {
           if (mode.equals("limit")) {
             throw new ScanException(ScanException.Reason.LIMIT, "The scan reached its limit (maxRows).");
           }
+          if (mode.equals("cut")) {
+            // like Studio Pipelines: a cut outcome only for a scan that asked for one
+            return new Outcome(rows, 1, "applied", q.scanJson().contains("\"cutAtRowLimit\":true"));
+          }
           return new Outcome(mode.equals("miscount") ? rows + 1 : rows, 1, "applied");
         }
 
@@ -199,6 +204,31 @@ class ServerRunSourcesTest {
     sql(q, null);
     assertEquals(2, fellBack.get(), "a run of the server is always someone's");
     assertTrue(asked.isEmpty());
+  }
+
+  @Test
+  void aServiceThatAllowsItGetsTheRowsUpToTheLimitWithAWarning() throws Exception {
+    fx.data.put("orders_cut", fx.data.get("orders"));
+    fx.publisher.publish(new com.crosswalkdata.helix.dataservices.catalog.Publisher.Request("main", "orders_cut", null,
+        "/public/main/orders_cut.hpl", "1", "Output", List.of(new com.crosswalkdata.helix.dataservices.catalog
+        .PipelineField("order_id", com.crosswalkdata.helix.dataservices.catalog.PipelineField.PipelineFieldType.INTEGER,
+        9, 0, true)), java.util.Map.of(), List.of(), List.of(), null, "test", null, null, "cut"));
+    engine();
+    mode = "cut";
+    PlannedQuery plan = engine.prepare("SELECT COUNT(*) FROM orders_cut", QueryContext.ALL);
+    try (RunningQuery rq = engine.execute(plan, List.of(), allocator, null, 0, "alice")) {
+      Fixture.read(rq.result());
+      assertTrue(rq.cutWarning().contains("main.orders_cut"), rq.cutWarning());
+    }
+    assertTrue(JSON.readTree(asked.get(0).scanJson()).path("cutAtRowLimit").asBoolean(), "asked for a cut result");
+    // a service that doesn't allow it never asks, so the same answer is a whole scan
+    asked.clear();
+    plan = engine.prepare("SELECT COUNT(*) FROM orders", QueryContext.ALL);
+    try (RunningQuery rq = engine.execute(plan, List.of(), allocator, null, 0, "alice")) {
+      Fixture.read(rq.result());
+      assertNull(rq.cutWarning());
+    }
+    assertFalse(JSON.readTree(asked.get(0).scanJson()).has("cutAtRowLimit"));
   }
 
   @Test

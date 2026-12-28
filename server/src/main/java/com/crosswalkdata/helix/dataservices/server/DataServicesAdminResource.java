@@ -194,7 +194,8 @@ public class DataServicesAdminResource {
         if (!blank(service) && e.scans().stream().noneMatch(x -> x.service().equalsIgnoreCase(service.trim()))) continue;
         if (!blank(outcome)) {
           String o = outcome.trim().toUpperCase(Locale.ROOT);
-          boolean match = o.equals("ERRORS") ? !"OK".equals(e.outcome()) : o.equals(e.outcome());
+          boolean match = o.equals("ERRORS") ? !"OK".equals(e.outcome()) && !e.outcome().startsWith("WARN-")
+              : o.equals(e.outcome());
           if (!match) continue;
         }
         found.add(e);
