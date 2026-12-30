@@ -8,6 +8,13 @@ scripts and other pipelines can then list it and query it.
 - Spike result (CWDI-489): Confluence page "Spike result: CWDI-489 Helix Data Services" (go for Calcite + DuckDB +
   Arrow Flight SQL).
 
+## Guides
+
+- [User guide](docs/user-guide.md): publishing a service, and querying it from DBeaver, Python, Excel, Power BI and
+  `curl`.
+- [Administrator guide](docs/admin-guide.md): install, permissions, limits, cache, history, audit and troubleshooting.
+- [Reference](docs/reference.md): SQL, types, JDBC options, REST endpoints, Flight SQL and limits.
+
 ## How it works (target)
 
 - The pipeline runs once per query on a Tray worker and streams its rows back as Apache Arrow batches.
