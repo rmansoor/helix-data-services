@@ -9,7 +9,7 @@
       user: 'User', service: 'Service', outcome: 'Outcome', all: 'All', errors: 'Errors', hours: 'Hours', show: 'Show',
       off: 'The SQL endpoint is off: turn it on with flight.enabled=true in the settings file, then restart.',
       on: 'SQL endpoint on port {0}. {1}, {2} running, {3} waiting.',
-      services: { one: '{0} service', other: '{0} services' },
+      serviceCount: { one: '{0} service', other: '{0} services' },
       name: 'Service', owner: 'Owner', version: 'Version', pipeline: 'Pipeline', status: 'Status', actions: 'Actions',
       published: 'published', sharing: 'Sharing', unpublish: 'Unpublish', clearCache: 'Clear cache',
       allServices: 'all services', cache: 'Result cache', cacheOff: 'The result cache is off (cache.enabled=false).', cacheEmpty: 'Nothing is cached.', cachedScans: { one: '{0} cached scan', other: '{0} cached scans' }, confirmClear: 'Clear the result cache of {0}? The next queries read the pipelines again.', cacheLine: '{0}, {1} of {2}. Since the start: {3} answered from the cache, {4} read from the pipeline, {5} evicted, {6} too big to keep.', noServices: 'No services are published.', problems: 'Definitions not offered',
@@ -23,7 +23,7 @@
       user: 'Benutzer', service: 'Dienst', outcome: 'Ergebnis', all: 'Alle', errors: 'Fehler', hours: 'Stunden', show: 'Anzeigen',
       off: 'Der SQL-Endpunkt ist aus: in der Einstellungsdatei flight.enabled=true setzen und den Server neu starten.',
       on: 'SQL-Endpunkt auf Port {0}. {1}, {2} laufend, {3} wartend.',
-      services: { one: '{0} Dienst', other: '{0} Dienste' },
+      serviceCount: { one: '{0} Dienst', other: '{0} Dienste' },
       name: 'Dienst', owner: 'Eigentümer', version: 'Version', pipeline: 'Pipeline', status: 'Status', actions: 'Aktionen',
       published: 'veröffentlicht', sharing: 'Freigabe', unpublish: 'Veröffentlichung aufheben', clearCache: 'Cache leeren',
       allServices: 'allen Diensten', cache: 'Ergebnis-Cache', cacheOff: 'Der Ergebnis-Cache ist aus (cache.enabled=false).', cacheEmpty: 'Nichts im Cache.', cachedScans: { one: '{0} Scan im Cache', other: '{0} Scans im Cache' }, confirmClear: 'Ergebnis-Cache von {0} leeren? Die nächsten Abfragen lesen die Pipelines erneut.', cacheLine: '{0}, {1} von {2}. Seit dem Start: {3} aus dem Cache beantwortet, {4} aus der Pipeline gelesen, {5} verdrängt, {6} zu groß zum Behalten.', noServices: 'Es sind keine Dienste veröffentlicht.', problems: 'Nicht angebotene Definitionen',
@@ -37,7 +37,7 @@
       user: 'Usuario', service: 'Servicio', outcome: 'Resultado', all: 'Todos', errors: 'Errores', hours: 'Horas', show: 'Mostrar',
       off: 'El punto de acceso SQL está apagado: actívelo con flight.enabled=true en el archivo de configuración y reinicie.',
       on: 'Punto de acceso SQL en el puerto {0}. {1}, {2} en curso, {3} en espera.',
-      services: { one: '{0} servicio', other: '{0} servicios' },
+      serviceCount: { one: '{0} servicio', other: '{0} servicios' },
       name: 'Servicio', owner: 'Propietario', version: 'Versión', pipeline: 'Pipeline', status: 'Estado', actions: 'Acciones',
       published: 'publicado', sharing: 'Compartir', unpublish: 'Retirar', clearCache: 'Vaciar caché',
       allServices: 'todos los servicios', cache: 'Caché de resultados', cacheOff: 'La caché de resultados está desactivada (cache.enabled=false).', cacheEmpty: 'No hay nada en caché.', cachedScans: { one: '{0} lectura en caché', other: '{0} lecturas en caché' }, confirmClear: '¿Vaciar la caché de resultados de {0}? Las próximas consultas volverán a leer las pipelines.', cacheLine: '{0}, {1} de {2}. Desde el inicio: {3} respondidas desde la caché, {4} leídas de la pipeline, {5} desalojadas, {6} demasiado grandes para guardarlas.', noServices: 'No hay servicios publicados.', problems: 'Definiciones no ofrecidas',
@@ -51,7 +51,7 @@
       user: 'Utilisateur', service: 'Service', outcome: 'Résultat', all: 'Tous', errors: 'Erreurs', hours: 'Heures', show: 'Afficher',
       off: 'Le point d’accès SQL est arrêté : activez-le avec flight.enabled=true dans le fichier de paramètres, puis redémarrez.',
       on: 'Point d’accès SQL sur le port {0}. {1}, {2} en cours, {3} en attente.',
-      services: { one: '{0} service', other: '{0} services' },
+      serviceCount: { one: '{0} service', other: '{0} services' },
       name: 'Service', owner: 'Propriétaire', version: 'Version', pipeline: 'Pipeline', status: 'État', actions: 'Actions',
       published: 'publié', sharing: 'Partage', unpublish: 'Dépublier', clearCache: 'Vider le cache',
       allServices: 'tous les services', cache: 'Cache de résultats', cacheOff: 'Le cache de résultats est désactivé (cache.enabled=false).', cacheEmpty: 'Rien n’est en cache.', cachedScans: { one: '{0} lecture en cache', other: '{0} lectures en cache' }, confirmClear: 'Vider le cache de résultats de {0} ? Les prochaines requêtes reliront les pipelines.', cacheLine: '{0}, {1} sur {2}. Depuis le démarrage : {3} servies par le cache, {4} lues dans la pipeline, {5} évincées, {6} trop grandes pour être gardées.', noServices: 'Aucun service n’est publié.', problems: 'Définitions non proposées',
@@ -65,7 +65,7 @@
       user: '用户', service: '服务', outcome: '结果', all: '全部', errors: '错误', hours: '小时', show: '显示',
       off: 'SQL 端点已关闭：请在设置文件中设置 flight.enabled=true，然后重新启动。',
       on: 'SQL 端点端口 {0}。{1}，{2} 个正在运行，{3} 个等待中。',
-      services: { other: '{0} 个服务' },
+      serviceCount: { other: '{0} 个服务' },
       name: '服务', owner: '所有者', version: '版本', pipeline: '管道', status: '状态', actions: '操作',
       published: '已发布', sharing: '共享', unpublish: '取消发布', clearCache: '清除缓存',
       allServices: '所有服务', cache: '结果缓存', cacheOff: '结果缓存已关闭（cache.enabled=false）。', cacheEmpty: '缓存中没有内容。', cachedScans: { other: '缓存了 {0} 次读取' }, confirmClear: '清除 {0} 的结果缓存？之后的查询将重新读取管道。', cacheLine: '{0}，占用 {1}，上限 {2}。自启动以来：{3} 次由缓存回答，{4} 次从管道读取，{5} 次被淘汰，{6} 次过大未保留。', noServices: '没有已发布的服务。', problems: '未提供的定义',
@@ -262,7 +262,7 @@
   function load() {
     get('admin/overview').then(function (o) {
       document.getElementById('state').textContent = o.running
-        ? t('on', o.settings.port, count('services', o.services.length), o.queries.length, o.queued) : t('off');
+        ? t('on', o.settings.port, count('serviceCount', o.services.length), o.queries.length, o.queued) : t('off');
       renderServices(o);
       renderQueries(o);
       renderSettings(o);

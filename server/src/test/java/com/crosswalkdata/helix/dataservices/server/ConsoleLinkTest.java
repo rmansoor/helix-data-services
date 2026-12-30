@@ -88,4 +88,53 @@ class ConsoleLinkTest {
     assertEquals(403, server.asUser("author", () -> r.connection(null)).getStatus());
     assertEquals(200, server.asUser("power", () -> r.connection(null)).getStatus());
   }
+  /**
+   * CWDI-619: each language of the admin page's texts names a key once. A second "services" (the plural forms) once
+   * replaced the tab label, and the page showed [object Object].
+   */
+  @Test
+  void adminPageTextsHaveNoDuplicateKeys() throws Exception {
+    String js = Files.readString(PLUGIN.resolve("resources/web/admin.js"), StandardCharsets.UTF_8);
+    int start = js.indexOf("var TEXT = {");
+    assertTrue(start >= 0, "admin.js has no TEXT table");
+    java.util.Map<String, java.util.Set<String>> keys = new java.util.LinkedHashMap<>();
+    java.util.List<String> duplicates = new java.util.ArrayList<>();
+    int depth = 0;
+    String language = null;
+    StringBuilder word = new StringBuilder();
+    for (int i = js.indexOf('{', start); i < js.length(); i++) {
+      char c = js.charAt(i);
+      if (c == '\'' || c == '"') { // skip a string literal
+        for (i++; i < js.length() && js.charAt(i) != c; i++) if (js.charAt(i) == '\\') i++;
+        word.setLength(0);
+        continue;
+      }
+      if (c == '{') {
+        depth++;
+        word.setLength(0);
+        continue;
+      }
+      if (c == '}') {
+        if (--depth == 0) break;
+        word.setLength(0);
+        continue;
+      }
+      if (Character.isJavaIdentifierPart(c)) {
+        word.append(c);
+        continue;
+      }
+      if (c == ':' && word.length() > 0) {
+        if (depth == 1) {
+          language = word.toString();
+          keys.put(language, new java.util.HashSet<>());
+        } else if (depth == 2 && !keys.get(language).add(word.toString())) {
+          duplicates.add(language + "." + word);
+        }
+      }
+      if (!Character.isWhitespace(c)) word.setLength(0);
+    }
+    assertEquals(java.util.Set.of("en", "de", "es", "fr", "zh"), keys.keySet());
+    assertTrue(duplicates.isEmpty(), "keys named twice: " + duplicates);
+    assertTrue(keys.get("en").contains("services") && keys.get("en").contains("serviceCount"));
+  }
 }
