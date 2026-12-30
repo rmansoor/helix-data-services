@@ -551,13 +551,17 @@ public final class QueryPlanner {
         RexNode r = call.getOperands().get(1);
         String col = column(l, map, names);
         Object v = value(r);
+        RexNode colRef = l;
         SqlKind op = k;
         if (col == null) {
           col = column(r, map, names);
           v = value(l);
+          colRef = r;
           op = k.reverse();
         }
         if (col == null || v == NOT_A_VALUE) return null;
+        // CWDI-616: a bound value is pushed only where the workers write such a value as a literal, as with literals
+        if (v instanceof ScanRequest.Param && !takesBoundValue(colRef.getType().getSqlTypeName())) return null;
         ScanRequest.Op o = switch (op) {
           case EQUALS -> ScanRequest.Op.EQ;
           case NOT_EQUALS -> ScanRequest.Op.NE;
@@ -609,6 +613,17 @@ public final class QueryPlanner {
   }
 
   private static final Object NOT_A_VALUE = new Object();
+
+  /**
+   * The column types whose bound values may go to the source: the same kinds {@link #value} accepts as literals (text,
+   * whole and decimal numbers, DATE, BOOLEAN). TIME and TIMESTAMP values stay with the engine, which applies them.
+   */
+  static boolean takesBoundValue(SqlTypeName t) {
+    return switch (t) {
+      case CHAR, VARCHAR, TINYINT, SMALLINT, INTEGER, BIGINT, DECIMAL, DOUBLE, FLOAT, REAL, DATE, BOOLEAN -> true;
+      default -> false;
+    };
+  }
 
   private static String column(RexNode n, int[] map, List<String> names) {
     if (n instanceof RexInputRef r && map[r.getIndex()] >= 0) return names.get(map[r.getIndex()]);

@@ -167,4 +167,26 @@ class PushDownTest {
         QueryContext.ALL);
     assertTrue(none.scans().get(0).request().parameters().isEmpty());
   }
+
+  /** CWDI-616: a bound value on a TIMESTAMP column stays with the engine; on a DATE column it still goes to the source. */
+  @Test
+  void boundValuesOnTimestampColumnsStayWithTheEngine() throws Exception {
+    fx.publish("sales", "orders_ts", "/public/sales/orders_ts.hpl", List.of(
+        new PipelineField("order_id", PipelineField.PipelineFieldType.INTEGER, 9, 0, true),
+        new PipelineField("order_date", PipelineField.PipelineFieldType.DATE, null, null, false)),
+        java.util.Map.of(), List.of());
+    PlannedQuery ts = on.prepare("SELECT COUNT(*) AS n FROM sales.orders_ts WHERE order_date >= ? AND order_id = ?",
+        QueryContext.ALL);
+    assertEquals("TIMESTAMP", fx.catalog.get("sales", "orders_ts").orElseThrow().definition().columns().get(1).type()
+        .name().toString(), "a Kettle Date without a declared type is published as TIMESTAMP");
+    ScanRequest r = ts.scans().get(0).request();
+    assertEquals(1, r.filters().size(), ts.explain());
+    assertEquals("order_id", r.filters().get(0).column(), ts.explain());
+    assertTrue(ts.scans().get(0).notPushed().stream().anyMatch(n -> n.contains("not supported at the source")),
+        ts.explain());
+
+    PlannedQuery date = on.prepare("SELECT COUNT(*) AS n FROM orders WHERE order_date >= ?", QueryContext.ALL);
+    assertEquals(1, date.scans().get(0).request().filters().size(), date.explain());
+    assertTrue(date.scans().get(0).notPushed().isEmpty(), date.explain());
+  }
 }
