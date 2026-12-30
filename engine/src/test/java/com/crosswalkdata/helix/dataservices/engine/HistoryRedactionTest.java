@@ -32,6 +32,22 @@ class HistoryRedactionTest {
         HistoryRedaction.message("Could not convert string 'EAST' to INT32; all 16 query slots"));
   }
 
+  /** CWDI-621: an apostrophe inside a word is text; quoted values still go. */
+  @Test
+  void messagesKeepTheirWords() {
+    assertEquals("refused as a run of the server: You don't have permission to run pipelines.",
+        HistoryRedaction.message("refused as a run of the server: You don't have permission to run pipelines."));
+    assertEquals("The scan couldn't start on the worker; its log says why. The worker's answer broke off",
+        HistoryRedaction.message("The scan couldn't start on the worker; its log says why. The worker's answer broke off"));
+    assertEquals("we'll see they're here, I'd say I'm sure they've gone",
+        HistoryRedaction.message("we'll see they're here, I'd say I'm sure they've gone"));
+    // a value right after a word, or a quote that only looks like an ending, is still hidden
+    assertEquals("value x'?' and region = '?' and code '?'",
+        HistoryRedaction.message("value x'4142' and region = 'East' and code 's1'"));
+    assertEquals("Couldn't convert '?' for the worker's column",
+        HistoryRedaction.message("Couldn't convert 'O''Brien' for the worker's column"));
+  }
+
   @Test
   void pushDownKeepsItsShapeWithoutValues() {
     String json = "{\"step\":\"Read\",\"columns\":[\"ssn\"],\"filters\":[{\"column\":\"ssn\",\"op\":\"EQ\",\"values\":[\"123-45-6789\"]},"
