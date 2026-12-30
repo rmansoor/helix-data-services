@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -95,7 +96,11 @@ public final class HistoryRedaction {
     StringBuilder b = new StringBuilder(s.length());
     int i = 0;
     while (i < s.length()) {
-      if (s.charAt(i) == '\'') {
+      int word = contraction(s, i);
+      if (word > 0) { // CWDI-621: the apostrophe of "don't" or "worker's" is text, not a quoted value
+        b.append(s, i, i + word);
+        i += word;
+      } else if (s.charAt(i) == '\'') {
         i = skipQuoted(s, i, '\'');
         b.append("'?'");
       } else {
@@ -104,6 +109,25 @@ public final class HistoryRedaction {
     }
     return b.toString();
   }
+
+  /**
+   * The length of an English contraction ending that starts with the apostrophe at {@code i} ({@code 't} of
+   * "couldn't", {@code 's} of "worker's", {@code 're}, {@code 've}, {@code 'll}, {@code 'd}, {@code 'm}), or 0. It must
+   * follow a letter and end the word; anything else is a quote, so a value is never shown.
+   */
+  static int contraction(String s, int i) {
+    if (s.charAt(i) != '\'' || i == 0 || !Character.isLetter(s.charAt(i - 1))) return 0;
+    for (String end : CONTRACTIONS) {
+      int after = i + 1 + end.length();
+      if (s.regionMatches(true, i + 1, end, 0, end.length())
+          && (after == s.length() || !Character.isLetterOrDigit(s.charAt(after)))) {
+        return 1 + end.length();
+      }
+    }
+    return 0;
+  }
+
+  private static final List<String> CONTRACTIONS = List.of("re", "ve", "ll", "t", "s", "d", "m");
 
   /** The push-down Tray echoes back (JSON): each filter's values become {@code "?"}; null when it isn't JSON. */
   public static String pushDown(String json) {
