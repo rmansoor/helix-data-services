@@ -80,8 +80,9 @@ REST parameter types: `VARCHAR` (`CHAR`, `STRING`, `TEXT`), `BIGINT`, `INTEGER` 
 (`FLOAT`, `REAL`), `DECIMAL` (`NUMERIC`), `BOOLEAN`, `DATE` (`2026-06-01`), `TIME` (`10:15:00`) and `TIMESTAMP`
 (`2026-06-01T10:15:00`).
 
-Known issue: a `DATE` or `TIMESTAMP` parameter compared with a `TIMESTAMP` column fails with `HDS-SCAN-FAILED` or
-`HDS-EXECUTE` (CWDI-616). Until the fix, publish date fields as `DATE`, or use a literal.
+A `DATE` or `TIMESTAMP` parameter compared with a `TIMESTAMP` column (a Kettle Date field published "As in the
+pipeline") is kept with the engine, like a literal, so the query answers (CWDI-616, checked 2026-12-31 over REST and
+JDBC). `EXPLAIN` shows it under `not pushed`.
 
 ## JDBC
 

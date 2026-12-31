@@ -137,7 +137,13 @@ With `scan.source=auto` (the default), each scan is a short run of the server on
 - enough worker slots for your users' queries (`worker.slots`);
 - worker memory for your pipelines (`worker.heap`);
 - every plugin the published pipelines use, installed on the workers. For example, a MongoDB input needs the MongoDB
-  plugin on the workers.
+  plugin on the workers: the server and its bundled worker don't ship it. Put the plugin folder (`mongodb-plugins`, with
+  its `lib/`) in `pentaho-solutions/system/kettle/plugins/` and restart the server. With it, a MongoDB input's find
+  query takes the scan's filters as wider conditions and a projection (CWDI-525); the worker log line of each scan
+  says what was pushed.
+- a worker whose Tray plugin includes CWDI-617, if a published pipeline's Table input uses a pipeline parameter
+  (`${MIN_QTY}`). An older worker fails every scan of it with "The scan couldn't start on the worker" and the log line
+  `Unknown JDBC escape sequence`.
 
 While a scan runs, it is listed by Studio Pipelines (`/plugin/studio-pipelines/api/v1/runs/scans`) and in Tray's audit
 log, with the user as owner.
