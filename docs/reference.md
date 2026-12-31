@@ -43,8 +43,14 @@ Only published services are tables. There are no file functions.
 | The columns the query uses | `ORDER BY ... LIMIT` (top N) |
 | `LIMIT` with no `ORDER BY`, and JDBC `setMaxRows` | A bound `?` on a `TIME` or `TIMESTAMP` column (after CWDI-616) |
 
-Source steps that take push-down: Table input, Connector input and MongoDB input. Run on the test server with Table
-input only. `POST /explain` shows the decisions:
+Source steps that take push-down: Table input, Connector input and MongoDB input. `POST /explain` shows the
+decisions. Checked on a test server with Table input and, on 2026-12-31, with a Connector input over a native connector
+connection (MongoDB connector 0.1.1): the columns and the plain comparisons joined with `AND` went into the connector's
+read. A connector read has no prefix match and no `OR`: the worker leaves those to the engine, and its log line for the
+scan says so (`push-down handed to the step, left out name LIKE_PREFIX (a connector read has no such filter)`). The
+answer is the same either way.
+
+`POST /explain` output:
 
 ```
    columns: [ORDER_ID, REGION, QTY]

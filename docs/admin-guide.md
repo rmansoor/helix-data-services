@@ -145,6 +145,15 @@ With `scan.source=auto` (the default), each scan is a short run of the server on
   (`${MIN_QTY}`). An older worker fails every scan of it with "The scan couldn't start on the worker" and the log line
   `Unknown JDBC escape sequence`.
 
+With `scan.source=tray`, scans go to `tray.url` instead, and the worker reads the pipeline from its own repository
+connection (`tray.repository`, the Carte's `<repository>`). It loads the pipeline revision the service pins, not the
+latest saved one (CWDI-510), so queries keep answering from the published revision with its push-down. If the
+repository no longer has that revision, the query fails with `HDS-SCAN-FAILED ... The worker couldn't start the
+transformation; its log says why`, and the worker log says `the service pins revision 1.1 of /public/.../sales.ktr,
+which the repository no longer has; publish the service again`. Publish the service again. The worker needs the PUR
+repository plugin and a JAX-WS runtime on its class path; the worker bundled with the server has neither, because
+it takes the server's runs only.
+
 While a scan runs, it is listed by Studio Pipelines (`/plugin/studio-pipelines/api/v1/runs/scans`) and in Tray's audit
 log, with the user as owner.
 
@@ -161,6 +170,8 @@ These messages were seen on the test server.
 | `HDS-SCAN-FAILED: ... found no free worker slot ... (Tray: 503 no_worker)` | All worker slots are busy | Add slots or workers |
 | `HDS-SCAN-FAILED: ... The scan failed on the worker: the worker's answer broke off` | The worker or server stopped during the scan | Check that Tray and the worker run; see `tray.log` and the worker log |
 | `HDS-SCAN-FAILED: ... The scan couldn't start on the worker` with `Unknown JDBC escape sequence` in the worker log | The pipeline's Table input SQL uses a `${parameter}` (CWDI-617) | Fixed in the worker; until then, avoid parameters in services |
+| `HDS-SCAN-FAILED: ... The worker couldn't start the transformation; its log says why` with `the service pins revision ... which the repository no longer has` in the worker log | `scan.source=tray`: the pinned pipeline revision is gone from the repository's history | Publish the service again |
+| `HDS-SCAN-FAILED: ...` with `The connector connection X needs a Helix server` in the worker log | `scan.source=tray` and a Connector input: a standalone worker has no run grant for connector connections | Use `scan.source=auto` (scans as server runs) for services over connector connections |
 | `HDS-ROW-LIMIT: the scan of main.big reached a limit` | The scan hit `scan.maxRows` | Ask users to filter, or raise the limit |
 | `HDS-BUSY: ... (per-user limit)` | Admission limits | Raise `engine.maxPerUser` or `engine.slots` |
 
