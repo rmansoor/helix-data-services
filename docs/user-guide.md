@@ -3,6 +3,8 @@
 This guide is for people who publish data services and people who query them.
 For the server side, see the [administrator guide](admin-guide.md).
 For exact SQL, types and endpoints, see the [reference](reference.md).
+For worked examples on the sample data (DBeaver, Python, curl, Power BI and Excel, push-down), see the
+[use cases](use-cases.md).
 
 Every example below was run on a private test server on 2026-12-30, with the plugin built from `main` at `a600e51`.
 The outputs are copied from those runs. Examples that could not be run there say so.
