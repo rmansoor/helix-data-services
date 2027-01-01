@@ -5,10 +5,22 @@ name: release
 #   2. builds and tests that exact version through build.yml
 #   3. commits "Release X.Y.Z", tags it vX.Y.Z, commits the next X.Y.Z-SNAPSHOT, and pushes both commits and the
 #      tag in one atomic push (so nothing is published if main moved meanwhile: run it again)
-#   4. from the tagged commit, deploys the parent pom and com.crosswalkdata:helix-jdbc to GitHub Packages
-#   5. publishes the GitHub release vX.Y.Z with the same helix-jdbc-X.Y.Z.jar that was deployed, its .sha256 and
-#      notes that carry the checksum
+#   4. before anything is committed: builds the plugin package (helix-data-services-X.Y.Z.hpk), signs it with the
+#      production key in AWS KMS and checks the signature with the committed public key, with unsigned packages
+#      refused (CWDI-502); a release never goes out unsigned
+#   5. from the tagged commit, deploys the parent pom and com.crosswalkdata:helix-jdbc to GitHub Packages
+#   6. publishes the GitHub release vX.Y.Z with the .hpk, its .sha256 and the SBOM, and the helix-jdbc-X.Y.Z.jar
+#      that was deployed with its .sha256 and notes that carry the checksums
 # A pre-release (1.2.0-rc.1) is published as a pre-release, and main goes on with 1.2.0-SNAPSHOT.
+#
+# Signing is the same as in helix-connectors (CWBA-615): the job signs in with GitHub's OIDC token as the role
+# helix-plugin-signing-ci, which may only sign with alias/helix-plugin-signing, and only for this repository's main
+# branch and its v* tags, so no AWS key is kept in GitHub. The repository variables (not secrets) AWS_SIGNING_ROLE_ARN,
+# AWS_SIGNING_KEY and AWS_REGION name the role, the key and the region.
+#
+# dry-run: builds, signs and checks the package as a release would and keeps the package, its checksum and the SBOM as
+# the run's artifact, then stops: no commit, tag, push, deploy or release. Only a dry run on main signs; from another
+# branch it is checked unsigned, because the role signs for main only.
 
 on:
   workflow_dispatch:
@@ -21,6 +33,10 @@ on:
         type: choice
         options: [patch, minor, major]
         default: patch
+      dry-run:
+        description: Build, sign and check only; no commit, tag, push, deploy or release. The package is kept as the run's artifact.
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -43,9 +59,11 @@ jobs:
         env:
           REQUESTED: ${{ inputs.version }}
           NEXT: ${{ inputs.next }}
+          DRY_RUN: ${{ inputs.dry-run }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ] || { echo "::error::Run the release from $DEFAULT_BRANCH, not $GITHUB_REF_NAME"; exit 1; }
+          # a dry run publishes nothing, so it may check another branch (unsigned); a release comes from the default branch
+          [ "$DRY_RUN" = true ] || [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ] || { echo "::error::Run the release from $DEFAULT_BRANCH, not $GITHUB_REF_NAME"; exit 1; }
           scripts/version.sh check >/dev/null
           version="${REQUESTED#v}"
           version="${version:-$(scripts/version.sh release)}"
@@ -78,6 +96,11 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write   # the OIDC token the signing role is assumed with
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      NEXT: ${{ needs.prepare.outputs.next }}
+      DRY_RUN: ${{ inputs.dry-run }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -87,10 +110,134 @@ jobs:
           cache: maven
           server-id: github
 
-      - name: Commit, tag and push
+      # The package is built and signed from the release version in the working tree, before anything is committed:
+      # if signing or the check fails, nothing is tagged, pushed or deployed.
+      - name: Set the release version
+        run: |
+          scripts/version.sh set "$VERSION" >/dev/null
+          scripts/version.sh check
+
+      # Its own settings file (-s), so the server id setup-java wrote for the deploy below stays as it is.
+      # The token stays in an environment variable; the file only refers to it.
+      - name: Write Maven settings for the package build
+        run: |
+          cat > "$RUNNER_TEMP/helix-settings.xml" <<'XML'
+          <settings>
+            <servers>
+              <server>
+                <id>github-packages</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          XML
+
+      # build.yml has tested this version; this lays out the package and its SBOM (profile helix, no tests).
+      - name: Lay out the package
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          NEXT: ${{ needs.prepare.outputs.next }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mvn -B -ntp -U -s "$RUNNER_TEMP/helix-settings.xml" -Phelix -DskipTests package
+
+      - name: Licence check
+        run: python3 scripts/check-licenses.py hpk/target/bom.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - id: hpk
+        name: Plugin package
+        uses: rmansoor/helix-plugin-core/.github/actions/build-hpk@main
+        with:
+          manifest: hpk/target/hpk/helix-plugin.json
+          version: ${{ needs.prepare.outputs.version }}
+          server: hpk/target/hpk/server
+          pdi: hpk/target/hpk/pdi
+          sbom: hpk/target/bom.json
+          out: ${{ runner.temp }}/hpk
+
+      # Sign only with all three variables and only from main (the role signs for main and v* tags only). A release
+      # never goes out unsigned, so it stops here when signing isn't possible; a dry run from another branch is
+      # checked unsigned.
+      - name: Signing set up?
+        id: signing
+        env:
+          ROLE: ${{ vars.AWS_SIGNING_ROLE_ARN }}
+          KEY: ${{ vars.AWS_SIGNING_KEY }}
+          REGION: ${{ vars.AWS_REGION }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ROLE" ] || [ -z "$KEY" ] || [ -z "$REGION" ]; then
+            echo "::error::Signing isn't set up: the repository variables AWS_SIGNING_ROLE_ARN, AWS_SIGNING_KEY and AWS_REGION are all needed"
+            exit 1
+          fi
+          [[ $ROLE =~ ^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$ ]] || { echo "::error::AWS_SIGNING_ROLE_ARN isn't a role ARN"; exit 1; }
+          [[ $KEY =~ ^(alias/[A-Za-z0-9/_-]+|arn:aws:kms:[a-z0-9-]+:[0-9]{12}:(key|alias)/[A-Za-z0-9/_-]+)$ ]] \
+            || { echo "::error::AWS_SIGNING_KEY must be alias/<name> or a KMS key or alias ARN"; exit 1; }
+          [[ $REGION =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || { echo "::error::AWS_REGION isn't a region"; exit 1; }
+          if [ "$REF" != refs/heads/main ]; then
+            if [ "$DRY_RUN" = true ]; then
+              echo "sign=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::A dry run on $REF is checked unsigned: only main may sign"
+              exit 0
+            fi
+            echo "::error::Signed releases come from main; this run is on $REF"; exit 1
+          fi
+          echo "sign=true" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in to AWS (OIDC)
+        if: ${{ steps.signing.outputs.sign == 'true' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_SIGNING_ROLE_ARN }}
+          role-session-name: helix-data-services-release-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Sign
+        if: ${{ steps.signing.outputs.sign == 'true' }}
+        uses: rmansoor/helix-plugin-core/.github/actions/sign-hpk@main
+        with:
+          package: ${{ steps.hpk.outputs.package }}
+          key: awskms:///${{ vars.AWS_SIGNING_KEY }}
+
+      # As a server installs it with allow-unsigned off: the package must carry SHA256SUMS.sig, the signature must
+      # verify with the production public key committed in .github/signing (the key servers trust), and every file
+      # must match SHA256SUMS. cosign was installed by the sign step.
+      - name: Check the signed package (unsigned refused)
+        if: ${{ steps.signing.outputs.sign == 'true' }}
+        env:
+          HPK: ${{ steps.hpk.outputs.package }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          unzip -q "$HPK" -d "$work"
+          [ -f "$work/SHA256SUMS.sig" ] || { echo "::error::The package is not signed"; exit 1; }
+          cosign verify-blob --insecure-ignore-tlog --key .github/signing/helix-plugin-signing.pub \
+            --signature "$work/SHA256SUMS.sig" "$work/SHA256SUMS"
+          (cd "$work" && sha256sum --quiet -c SHA256SUMS)
+          echo "Signature and checksums verified: $(basename "$HPK")"
+
+      - name: Release files
+        env:
+          HPK: ${{ steps.hpk.outputs.package }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "$HPK" "$RUNNER_TEMP/release/"
+          cp hpk/target/bom.json "$RUNNER_TEMP/release/helix-data-services-$VERSION-sbom.json"
+          cd "$RUNNER_TEMP/release"
+          sha256sum "$(basename "$HPK")" > "$(basename "$HPK").sha256"
+          ls -l
+
+      - name: Keep the dry run's files
+        if: ${{ inputs.dry-run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-helix-data-services-${{ needs.prepare.outputs.version }}
+          path: ${{ runner.temp }}/release/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Commit, tag and push
+        if: ${{ !inputs.dry-run }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898231+github-actions[bot]@users.noreply.github.com'
@@ -102,37 +249,37 @@ jobs:
           git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/v$VERSION"
           git checkout -q "v$VERSION"
 
-      # build.yml has tested this version; this builds the tagged commit once more and deploys it. The release assets
-      # are taken from this same build, so the jar in GitHub Packages and the one on the release are the same bytes.
+      # The jar on the release is the one deployed here, built from the tagged commit.
       - name: Deploy to GitHub Packages
+        if: ${{ !inputs.dry-run }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: mvn -B -ntp -DskipTests deploy
 
       - name: Release assets
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
+        if: ${{ !inputs.dry-run }}
         run: |
-          mkdir -p "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
           cp "$GITHUB_WORKSPACE/jdbc/target/helix-jdbc-$VERSION.jar" .
           sha256sum "helix-jdbc-$VERSION.jar" > "helix-jdbc-$VERSION.jar.sha256"
-          sum=$(cut -d' ' -f1 "helix-jdbc-$VERSION.jar.sha256")
+          jar=$(cut -d' ' -f1 "helix-jdbc-$VERSION.jar.sha256")
+          hpk=$(cut -d' ' -f1 "helix-data-services-$VERSION.hpk.sha256")
           {
-            echo "Helix JDBC driver \`jdbc:helix:\` $VERSION."
+            echo "Helix Data Services $VERSION: the signed plugin package and the Helix JDBC driver \`jdbc:helix:\`."
             echo
-            echo "- \`helix-jdbc-$VERSION.jar\` SHA-256: \`$sum\`"
+            echo "- \`helix-data-services-$VERSION.hpk\` SHA-256: \`$hpk\`. Signed with the Helix plugin signing key, so a server installs it without allow-unsigned. Its software bill of materials is \`helix-data-services-$VERSION-sbom.json\`."
+            echo "- \`helix-jdbc-$VERSION.jar\` SHA-256: \`$jar\`"
             echo "- Maven: \`com.crosswalkdata:helix-jdbc:$VERSION\` from https://maven.pkg.github.com/rmansoor/helix-data-services"
-            echo "- Needs Java 21 and \`--add-opens=java.base/java.nio=ALL-UNNAMED\`; see docs/jdbc.md."
+            echo "- The driver needs Java 21 and \`--add-opens=java.base/java.nio=ALL-UNNAMED\`; see docs/jdbc.md."
             echo
             printf '| Built from | |\n|---|---|\n| helix-data-services | %s (%s) |\n| Java | 21 |\n' "$VERSION" "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
           } > notes.md
           cat notes.md
 
       - name: GitHub release
+        if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           # Notes list the changes since the previous vX.Y.Z tag. The first release has no previous tag.
@@ -144,4 +291,6 @@ jobs:
           flags=(--latest)
           [ "$PRERELEASE" = true ] && flags=(--prerelease --latest=false)
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" ${notes[@]+"${notes[@]}"} \
-            --title "Helix Data Services $VERSION" --notes-file notes.md ./*.jar ./*.sha256
+            --title "Helix Data Services $VERSION" --notes-file notes.md \
+            "helix-data-services-$VERSION.hpk" "helix-data-services-$VERSION.hpk.sha256" \
+            "helix-data-services-$VERSION-sbom.json" "helix-jdbc-$VERSION.jar" "helix-jdbc-$VERSION.jar.sha256"
