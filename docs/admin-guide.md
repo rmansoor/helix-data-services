@@ -46,20 +46,26 @@ server, a client that did not trust it was refused, and so was a plain-text conn
 
 | Permission | Default roles | Lets a user |
 |---|---|---|
-| Query data services | Administrator, Power User, Business Analyst | Sign in to the SQL endpoint, use the REST API, download the driver |
+| Query data services | Administrator, Power User | Sign in to the SQL endpoint, use the REST API, download the driver |
 | Manage data services | Administrator | Publish and unpublish, open Administration > Data services, read the query history |
 
 You set them on the Roles screen, under Helix Data Services.
+
+Give "Query data services" and **Execute** together: a query runs the pipeline as the user, so a role with Query but
+without Execute can sign in but every query is refused. Business Analyst doesn't get "Query data services" by default
+for that reason (CWDI-498): it has no Execute by default. To let business analysts query, give that role both.
+
+Defaults apply when the plugin is first installed on a server. A server that installed an earlier build, which gave
+Business Analyst "Query data services", keeps that grant: remove it on the Roles screen, or give the role Execute too.
 
 Three more things decide what a user sees and can do:
 
 - **Folder access.** A service is listed and readable only for users who may read its definition file. The file sits
   next to the pipeline and takes that folder's sharing. On the test server, a Power User did not see a service whose
   folder only administrators may read.
-- **Execute.** Each query runs the pipeline as the user, so the user also needs Execute. On the test server, a
-  Business Analyst had "Query data services" by default but every query was refused: `HDS-PERMISSION` (REST 403,
-  JDBC SQLSTATE 42501) "... was refused as a run of the server: You don't have permission to run pipelines. Ask an
-  administrator for Execute." Give Execute to roles that query services.
+- **Execute.** Each query runs the pipeline as the user, so the user also needs Execute. A user with "Query data
+  services" but no Execute gets `HDS-PERMISSION` (REST 403, JDBC SQLSTATE 42501) "... was refused as a run of the
+  server: You don't have permission to run pipelines. Ask an administrator for Execute."
 - **Publishing** needs write access to the pipeline as well as "Manage data services". A Power User who tried got
   `HDS-PERMISSION: you may not change the pipeline /public/hds/sales.ktr`.
 

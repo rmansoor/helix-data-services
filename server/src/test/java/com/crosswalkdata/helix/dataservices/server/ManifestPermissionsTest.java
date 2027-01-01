@@ -1,6 +1,7 @@
 package com.crosswalkdata.helix.dataservices.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
@@ -43,13 +44,28 @@ class ManifestPermissionsTest {
     Manifest.Permission query = m.permission(PlatformAccess.QUERY).orElseThrow();
     assertEquals("Query data services", query.label(Locale.ENGLISH));
     assertEquals("Datendienste abfragen", query.label(Locale.GERMAN));
-    assertEquals(List.of("Administrator", "Power User", "Business Analyst"), query.defaultRoles());
+    assertEquals(List.of("Administrator", "Power User"), query.defaultRoles());
     assertEquals(List.of("Administrator"), m.permission(PlatformAccess.ADMIN).orElseThrow().defaultRoles());
     for (Locale l : List.of(Locale.GERMAN, Locale.FRENCH, Locale.forLanguageTag("es"), Locale.SIMPLIFIED_CHINESE)) {
       for (Manifest.Permission p : m.permissions()) {
         assertTrue(!p.label(l).equals(p.label(Locale.ENGLISH)), p.id() + " has a label in " + l);
       }
     }
+  }
+
+  /**
+   * The roles that get "Query data services" on a first install are the server's roles that also have Execute by
+   * default: a query runs the pipeline as the user, so Query without Execute only gives refused queries (CWDI-620).
+   * Business Analyst has no Execute by default, so it doesn't get Query either; admins grant the two together (CWDI-498).
+   */
+  @Test
+  void queryGoesByDefaultOnlyToRolesThatMayRunPipelines() throws Exception {
+    Set<String> rolesWithExecuteByDefault = Set.of("Administrator", "Power User");
+    Manifest m = manifest();
+    List<String> query = m.permission(PlatformAccess.QUERY).orElseThrow().defaultRoles();
+    assertFalse(query.contains("Business Analyst"), "Business Analyst gets Query only with Execute, by hand");
+    assertTrue(rolesWithExecuteByDefault.containsAll(query), "every default role of Query may run pipelines: " + query);
+    assertTrue(rolesWithExecuteByDefault.containsAll(m.permission(PlatformAccess.ADMIN).orElseThrow().defaultRoles()));
   }
 
   @Test
