@@ -94,7 +94,9 @@ and the navigator shows catalog `helix`, schema `meridian`, view `readmissions`.
 [jdbc.md](jdbc.md).
 
 ```sql
-SELECT FACILITY_NAME, REGION, DISCHARGES, IS_READMITTED_30D AS READMISSIONS,
+SELECT FACILITY_NAME, REGION,
+       CAST(DISCHARGES AS INTEGER) AS DISCHARGES,
+       CAST(IS_READMITTED_30D AS INTEGER) AS READMISSIONS,
        ROUND(100 * READMISSION_RATE, 1) AS READMIT_PCT
 FROM meridian.readmissions
 ORDER BY READMIT_PCT DESC
@@ -112,7 +114,8 @@ Meridian Hill Country Hospital | South   | 48         | 8            | 16.7
 Meridian Cuyahoga Hospital     | Midwest | 94         | 15           | 16.0
 ```
 
-The same numbers as a direct SQL count on the hospital database.
+The same numbers as a direct SQL count on the hospital database. The counts are `DOUBLE` in the service (see the
+check), so the query casts them to whole numbers.
 
 **Why a data service.** Analysts keep their own tool and plain SQL, but everyone gets the same definition of
 "readmission". They need no database account and never see patient-level rows: only what the pipeline outputs. When
@@ -131,7 +134,8 @@ compute growth, lost and net new MRR.
 
 ![MRR Movements by Month pipeline](images/use-cases/2-pipeline.png)
 
-**Data service.** Name `mrr_movements`, project `flowboard`. Test with the last six months:
+**Data service.** Name `mrr_movements`, project `flowboard`. The money columns are sums with no fixed number of
+decimal places, so they are published as `DOUBLE` (the check says so). Test with the last six months:
 
 ![Test tab](images/use-cases/2-test.png)
 
