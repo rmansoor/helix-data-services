@@ -1,6 +1,7 @@
 package com.crosswalkdata.helix.dataservices.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -115,6 +116,19 @@ class AuthoringTest {
     assertEquals("Read orders", c.path("pushDown").get(0).path("step").asText());
     assertTrue(catalog.list(null, null, e -> true).isEmpty());
     assertTrue(server.audits.isEmpty());
+  }
+
+  /** CWDI-658: a BigNumber with no scale (a Group by sum, as Studio Pipelines sends it) is checked as DOUBLE. */
+  @Test
+  void aNumberWithUnknownScaleIsCheckedAsDoubleWithAWarning() throws Exception {
+    String draft = DRAFT.replace("{\"name\":\"total\",\"type\":\"Number\",\"length\":12,\"precision\":2}",
+        "{\"name\":\"total\",\"type\":\"BigNumber\",\"length\":-1,\"precision\":-1}");
+    assertNotEquals(DRAFT, draft);
+    JsonNode c = ok(server.asUser("ann", () -> resource.check(draft + "}")));
+    assertEquals("DOUBLE", c.path("columns").get(2).path("type").asText(), c.toString());
+    assertTrue(c.path("warnings").toString().contains("total: the number's scale is unknown; DOUBLE is used"),
+        c.toString());
+    assertFalse(c.toString().contains("DECIMAL(38"), c.toString());
   }
 
   @Test

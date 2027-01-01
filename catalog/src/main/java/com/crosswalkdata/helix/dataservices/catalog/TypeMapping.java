@@ -12,7 +12,11 @@ public final class TypeMapping {
   /** Narrowings an author may declare at publish. */
   public enum Declared { INTEGER, SMALLINT, DATE, TIME, TIMESTAMP_WITH_TIME_ZONE }
 
-  /** A mapped type, with publish warnings. */
+  /**
+   * A mapped type, with publish warnings. A BigNumber maps to {@code DECIMAL(length, precision)}, or
+   * {@code DECIMAL(38, precision)} when its length is unknown, and to {@code DOUBLE} when its precision (the scale) is
+   * unknown (CWDI-658).
+   */
   public record Mapped(SqlType type, List<String> warnings) {}
 
   public static Mapped map(PipelineField f) {
@@ -33,9 +37,14 @@ public final class TypeMapping {
       case BINARY -> SqlType.of(SqlType.Name.VARBINARY);
     };
     List<String> warnings = new java.util.ArrayList<>();
-    if (f.type() == PipelineField.PipelineFieldType.BIGNUMBER) {
-      int scale = f.hasPrecision() ? f.precision() : 0;
-      if (!f.hasPrecision()) warnings.add(col + ": the number's scale is unknown; DECIMAL scale 0 is used");
+    if (f.type() == PipelineField.PipelineFieldType.BIGNUMBER && !f.hasPrecision()) {
+      // CWDI-658: no scale to declare. A DECIMAL with a guessed scale refuses every value with more decimals (the
+      // worker never rounds), so the query fails; DOUBLE takes any value, approximately.
+      warnings.add(col + ": the number's scale is unknown; DOUBLE is used, so values are approximate. For an exact "
+          + "DECIMAL, give the field a precision (decimal places) in the pipeline");
+      t = SqlType.of(SqlType.Name.DOUBLE);
+    } else if (f.type() == PipelineField.PipelineFieldType.BIGNUMBER) {
+      int scale = f.precision();
       if (f.hasLength() && f.length() <= SqlType.MAX_DECIMAL_PRECISION && f.length() >= scale && f.length() > 0) {
         t = SqlType.decimal(f.length(), scale);
       } else {

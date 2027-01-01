@@ -75,12 +75,17 @@ How a pipeline field becomes a SQL column, unless the publisher declares another
 | String | `VARCHAR(length)`, or `VARCHAR` | `utf8` |
 | Integer | `BIGINT` (declare `INTEGER` or `SMALLINT` to narrow) | `int64` |
 | Number | `DOUBLE` | `float64` |
-| BigNumber | `DECIMAL(length, precision)`, else `DECIMAL(38, scale)` with a warning | `decimal128` (seen via `CAST`) |
+| BigNumber | `DECIMAL(length, precision)`, else `DECIMAL(38, precision)` with a warning; with no precision (scale), `DOUBLE` with a warning (CWDI-658) | `decimal128`; `float64` for `DOUBLE` |
 | Date | `TIMESTAMP` (declare `DATE` or `TIME` to narrow) | `timestamp[us]` |
 | Timestamp | `TIMESTAMP(9)` (declare `TIMESTAMP WITH TIME ZONE` to widen) | not run |
 | Boolean | `BOOLEAN` | `bool` |
 | Binary | `VARBINARY` | not run |
 | Internet address | `VARCHAR` | `utf8` |
+
+A BigNumber whose precision (the number of decimal places) the pipeline doesn't know, such as a sum from a Group by
+step, is published as `DOUBLE`: any value fits, approximately. Before CWDI-658 it became `DECIMAL(38,0)`, and every
+value with decimals failed the query with `HDS-SCAN-FAILED`. A service published that way keeps its stored type
+until it is published again.
 
 REST parameter types: `VARCHAR` (`CHAR`, `STRING`, `TEXT`), `BIGINT`, `INTEGER` (`INT`), `SMALLINT`, `DOUBLE`
 (`FLOAT`, `REAL`), `DECIMAL` (`NUMERIC`), `BOOLEAN`, `DATE` (`2026-06-01`), `TIME` (`10:15:00`) and `TIMESTAMP`

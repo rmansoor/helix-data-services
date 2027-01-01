@@ -73,15 +73,12 @@ project `meridian`. The Columns list shows each column's pipeline type and the S
 
 ![The data service panel](images/use-cases/1-panel.png)
 
-**Check.** The check warns about three BigNumber columns: their scale is unknown, so they become `DECIMAL(38,0)`.
-Here they are whole numbers (counts), so that is fine. It also says nothing is pushed down, because the *Totals* step
+**Check.** The check warns about three BigNumber columns: their scale (decimal places) is unknown, so they become
+`DOUBLE`. Here they are counts, so that is fine. For an exact `DECIMAL`, give the field its decimal places in the
+pipeline (for example in the step that makes it). It also says nothing is pushed down, because the *Totals* step
 groups the rows: every query reads the whole (small) result of the pipeline. Last line: who will see the service.
 
 ![Check result](images/use-cases/1-check.png)
-
-> **Watch out for decimals.** A BigNumber column with an unknown scale becomes `DECIMAL(38,0)`. If its values have
-> decimals (money, for example), queries that read it fail. Set its SQL type to `DOUBLE` in the Columns list before
-> you publish (bug CWDI-658).
 
 **Test.** On the **Test** tab, run the query people will run. 14 rows read from the pipeline, 4 returned.
 
