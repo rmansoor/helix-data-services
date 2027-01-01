@@ -29,9 +29,9 @@ import org.pentaho.platform.api.repository2.unified.RepositoryRequest;
 import org.pentaho.platform.api.repository2.unified.data.simple.SimpleRepositoryFileData;
 import org.pentaho.platform.engine.core.system.PentahoSystem;
 import org.pentaho.platform.engine.security.SecurityHelper;
-import org.pentaho.platform.security.tokens.AccessToken;
-import org.pentaho.platform.security.tokens.AccessTokenStore;
-import org.pentaho.platform.security.tokens.RepositoryAccessTokenPersistence;
+import com.crosswalkdata.platform.security.tokens.AccessToken;
+import com.crosswalkdata.platform.security.tokens.AccessTokenStore;
+import com.crosswalkdata.platform.security.tokens.RepositoryAccessTokenPersistence;
 import org.pentaho.platform.util.PasswordHelper;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -157,9 +157,9 @@ final class PentahoHelixServer implements HelixServer {
   @Override
   public void audit(String type, AuditOutcome outcome, String actor, String target, String detail) {
     try {
-      org.pentaho.platform.api.audit.IAuditLog log = PentahoSystem.get(org.pentaho.platform.api.audit.IAuditLog.class);
-      org.pentaho.platform.api.audit.AuditEvent event = org.pentaho.platform.api.audit.AuditEvent.of(type)
-          .outcome(org.pentaho.platform.api.audit.AuditEvent.Outcome.valueOf(outcome.name()))
+      com.crosswalkdata.platform.api.audit.IAuditLog log = PentahoSystem.get(com.crosswalkdata.platform.api.audit.IAuditLog.class);
+      com.crosswalkdata.platform.api.audit.AuditEvent event = com.crosswalkdata.platform.api.audit.AuditEvent.of(type)
+          .outcome(com.crosswalkdata.platform.api.audit.AuditEvent.Outcome.valueOf(outcome.name()))
           .actor(actor).target(target).detail(detail).build();
       if (log != null) log.record(event);
       AUDIT.info(event.toString());
