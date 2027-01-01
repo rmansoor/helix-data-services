@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.crosswalkdata.helix</groupId>
   <artifactId>helix-data-services-parent</artifactId>
-  <version>0.1.1-SNAPSHOT</version>
+  <version>0.1.1</version>
   <packaging>pom</packaging>
   <name>Helix Data Services</name>
   <description>Query pipeline output with SQL: Calcite planning, DuckDB execution, Arrow Flight SQL (CWDI-487).</description>
