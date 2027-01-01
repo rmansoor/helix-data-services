@@ -291,8 +291,10 @@ class TrayServiceSourcesTest {
   void noFreeWorkerSaysSo() {
     mode = "busy";
     EngineException e = assertThrows(EngineException.class, () -> sql("SELECT COUNT(*) FROM orders", "alice"));
-    assertEquals("HDS-SCAN-FAILED", e.code());
-    assertTrue(e.getMessage().contains("no free worker slot [no_worker]"), e.getMessage());
+    // CWDI-620: busy, as admission control answers, so the client can try again
+    assertEquals("HDS-BUSY", e.code());
+    assertTrue(e.getMessage().startsWith("HDS-BUSY: the scan of main.orders found no free worker slot [no_worker]"),
+        e.getMessage());
   }
 
   @Test

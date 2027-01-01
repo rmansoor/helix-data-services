@@ -126,7 +126,7 @@ final class ServerRunSources implements ServiceSources {
       try {
         s = runs.open(request);
       } catch (ServerRunScans.ScanException e) {
-        throw new TrayServiceSources.Failed(words(e));
+        throw failed(e);
       }
       scan = s;
       if (stopped) {
@@ -136,7 +136,7 @@ final class ServerRunSources implements ServiceSources {
       try {
         return s.stream();
       } catch (ServerRunScans.ScanException e) {
-        throw new TrayServiceSources.Failed(words(e));
+        throw failed(e);
       }
     }
 
@@ -146,8 +146,7 @@ final class ServerRunSources implements ServiceSources {
         ServerRunScans.Outcome o = scan.finish();
         return new TrayServiceSources.End(o.rows(), o.pushDown(), cut(o));
       } catch (ServerRunScans.ScanException e) {
-        throw e.reason() == ServerRunScans.ScanException.Reason.LIMIT ? new TrayServiceSources.LimitReached(words(e))
-            : new TrayServiceSources.Failed(words(e));
+        throw failed(e);
       }
     }
 
@@ -168,6 +167,19 @@ final class ServerRunSources implements ServiceSources {
       } catch (LinkageError e) {
         return false;
       }
+    }
+
+    /**
+     * The service's refusal as the kind the engine answers with its own code (CWDI-620): no free worker slot is
+     * HDS-BUSY, a scan the user may not run is HDS-PERMISSION, the rest HDS-SCAN-FAILED.
+     */
+    static TrayServiceSources.Failed failed(ServerRunScans.ScanException e) {
+      return switch (e.reason()) {
+        case NO_WORKER -> new TrayServiceSources.Busy(words(e));
+        case NOT_ALLOWED -> new TrayServiceSources.Refused(words(e));
+        case LIMIT -> new TrayServiceSources.LimitReached(words(e));
+        default -> new TrayServiceSources.Failed(words(e));
+      };
     }
 
     /** The service's reason, as words that follow "the scan of SERVICE". */

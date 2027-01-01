@@ -272,6 +272,12 @@ public final class RunningQuery implements AutoCloseable {
     if (msg.contains("HDS-ROW-LIMIT")) {
       return new EngineException("HDS-ROW-LIMIT", firstLine(msg.replaceFirst("(?s).*?HDS-ROW-LIMIT:?\\s*", "")), e);
     }
+    // CWDI-620: a scan refused for a known reason keeps that reason's code (no free worker slot, not allowed).
+    for (String code : new String[] {"HDS-BUSY", "HDS-PERMISSION"}) {
+      if (msg.contains(code + ": the scan of ")) {
+        return new EngineException(code, firstLine(msg.replaceFirst("(?s).*?" + code + ":?\\s*", "")), e);
+      }
+    }
     if (msg.contains("HDS-SCAN-FAILED")) {
       return new EngineException("HDS-SCAN-FAILED", firstLine(msg.replaceFirst("(?s).*?HDS-SCAN-FAILED:?\\s*", "")),
           e);

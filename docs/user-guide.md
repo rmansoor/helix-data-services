@@ -50,7 +50,8 @@ Not offered yet: mapping a column to a pipeline parameter. A pipeline with param
 
 - You need the "Query data services" permission. By default, Administrator, Power User and Business Analyst have it.
 - You see only the services whose folder you may read.
-- A query runs the pipeline as you, so you also need **Execute** (CWDI-620).
+- A query runs the pipeline as you, so you also need **Execute**. Without it, queries are refused with
+  `HDS-PERMISSION`.
 
 ## DBeaver and other Java tools (JDBC)
 
@@ -218,4 +219,5 @@ These messages were seen on the test server.
 | `HDS-SQL-VALIDATE: only queries are allowed (SELECT, WITH, VALUES, set operations)` | Helix is read-only |
 | `HDS-BUSY: you already run 1 queries at once, the most one user may (per-user limit)` | Too many queries at once; try again |
 | `HDS-TIMEOUT` | The query took longer than allowed |
-| `HDS-SCAN-FAILED: ... You don't have permission to run pipelines. Ask an administrator for Execute.` | You need Execute (CWDI-620) |
+| `HDS-PERMISSION: ... You don't have permission to run pipelines. Ask an administrator for Execute.` | You need Execute |
+| `HDS-BUSY: ... found no free worker slot` | All workers are busy; try again shortly |

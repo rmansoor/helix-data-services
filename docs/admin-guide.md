@@ -57,8 +57,9 @@ Three more things decide what a user sees and can do:
   next to the pipeline and takes that folder's sharing. On the test server, a Power User did not see a service whose
   folder only administrators may read.
 - **Execute.** Each query runs the pipeline as the user, so the user also needs Execute. On the test server, a
-  Business Analyst had "Query data services" by default but every query failed with "You don't have permission to run
-  pipelines. Ask an administrator for Execute." (CWDI-620). Give Execute to roles that query services.
+  Business Analyst had "Query data services" by default but every query was refused: `HDS-PERMISSION` (REST 403,
+  JDBC SQLSTATE 42501) "... was refused as a run of the server: You don't have permission to run pipelines. Ask an
+  administrator for Execute." Give Execute to roles that query services.
 - **Publishing** needs write access to the pipeline as well as "Manage data services". A Power User who tried got
   `HDS-PERMISSION: you may not change the pipeline /public/hds/sales.ktr`.
 
@@ -100,7 +101,8 @@ What users see at a limit (from the test server):
 - Too many rows: `HDS-ROW-LIMIT`, unless the service was published to return the rows with a warning.
 
 Tray has its own scan limits (`tray.scans.*`) and worker slots (`worker.slots` in `tray/bundled.properties`). When no
-worker slot is free, users see `HDS-SCAN-FAILED ... found no free worker slot` (CWDI-620).
+worker slot is free, users get `HDS-BUSY ... found no free worker slot` (REST 503 with `Retry-After`), after Studio
+Pipelines' wait for a slot; they can try again.
 
 ## Result cache
 
@@ -166,8 +168,9 @@ These messages were seen on the test server.
 | `HDS-SIGNIN: wrong user name or password` | Wrong sign-in, or the user lacks "Query data services" | Check the password and the user's roles |
 | `You need the Query data services permission` (REST 403) | The user lacks the permission | Give it on the Roles screen |
 | `You need the Manage data services permission` (REST 403) | A non-administrator used the admin API | Expected |
-| `HDS-SCAN-FAILED: ... You don't have permission to run pipelines. Ask an administrator for Execute.` | The user lacks Execute | Give Execute |
-| `HDS-SCAN-FAILED: ... found no free worker slot ... (Tray: 503 no_worker)` | All worker slots are busy | Add slots or workers |
+| `HDS-PERMISSION: ... was refused as a run of the server: You don't have permission to run pipelines. Ask an administrator for Execute.` (403) | The user lacks Execute | Give Execute |
+| `HDS-PERMISSION: ... was refused as a run of the server: Tray refused the pipeline's folder.` (403) | Tray's allowed folders (`tray.sources.allowed.*`) don't include the pipeline's folder | Allow the folder on Tray |
+| `HDS-BUSY: ... found no free worker slot ... (Tray: 503 no_worker)` (503) | All worker slots are busy | Try again; add slots or workers |
 | `HDS-SCAN-FAILED: ... The scan failed on the worker: the worker's answer broke off` | The worker or server stopped during the scan | Check that Tray and the worker run; see `tray.log` and the worker log |
 | `HDS-SCAN-FAILED: ... The scan couldn't start on the worker` with `Unknown JDBC escape sequence` in the worker log | The pipeline's Table input SQL uses a `${parameter}` (CWDI-617) | Fixed in the worker; until then, avoid parameters in services |
 | `HDS-SCAN-FAILED: ... The worker couldn't start the transformation; its log says why` with `the service pins revision ... which the repository no longer has` in the worker log | `scan.source=tray`: the pinned pipeline revision is gone from the repository's history | Publish the service again |
