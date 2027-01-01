@@ -73,15 +73,12 @@ project `meridian`. The Columns list shows each column's pipeline type and the S
 
 ![The data service panel](images/use-cases/1-panel.png)
 
-**Check.** The check warns about three BigNumber columns: their scale is unknown, so they become `DECIMAL(38,0)`.
-Here they are whole numbers (counts), so that is fine. It also says nothing is pushed down, because the *Totals* step
+**Check.** The check warns about three BigNumber columns: their scale (decimal places) is unknown, so they become
+`DOUBLE`. Here they are counts, so that is fine. For an exact `DECIMAL`, give the field its decimal places in the
+pipeline (for example in the step that makes it). It also says nothing is pushed down, because the *Totals* step
 groups the rows: every query reads the whole (small) result of the pipeline. Last line: who will see the service.
 
 ![Check result](images/use-cases/1-check.png)
-
-> **Watch out for decimals.** A BigNumber column with an unknown scale becomes `DECIMAL(38,0)`. If its values have
-> decimals (money, for example), queries that read it fail. Set its SQL type to `DOUBLE` in the Columns list before
-> you publish (bug CWDI-658).
 
 **Test.** On the **Test** tab, run the query people will run. 14 rows read from the pipeline, 4 returned.
 
@@ -97,7 +94,9 @@ and the navigator shows catalog `helix`, schema `meridian`, view `readmissions`.
 [jdbc.md](jdbc.md).
 
 ```sql
-SELECT FACILITY_NAME, REGION, DISCHARGES, IS_READMITTED_30D AS READMISSIONS,
+SELECT FACILITY_NAME, REGION,
+       CAST(DISCHARGES AS INTEGER) AS DISCHARGES,
+       CAST(IS_READMITTED_30D AS INTEGER) AS READMISSIONS,
        ROUND(100 * READMISSION_RATE, 1) AS READMIT_PCT
 FROM meridian.readmissions
 ORDER BY READMIT_PCT DESC
@@ -115,7 +114,8 @@ Meridian Hill Country Hospital | South   | 48         | 8            | 16.7
 Meridian Cuyahoga Hospital     | Midwest | 94         | 15           | 16.0
 ```
 
-The same numbers as a direct SQL count on the hospital database.
+The same numbers as a direct SQL count on the hospital database. The counts are `DOUBLE` in the service (see the
+check), so the query casts them to whole numbers.
 
 **Why a data service.** Analysts keep their own tool and plain SQL, but everyone gets the same definition of
 "readmission". They need no database account and never see patient-level rows: only what the pipeline outputs. When
@@ -134,7 +134,8 @@ compute growth, lost and net new MRR.
 
 ![MRR Movements by Month pipeline](images/use-cases/2-pipeline.png)
 
-**Data service.** Name `mrr_movements`, project `flowboard`. Test with the last six months:
+**Data service.** Name `mrr_movements`, project `flowboard`. The money columns are sums with no fixed number of
+decimal places, so they are published as `DOUBLE` (the check says so). Test with the last six months:
 
 ![Test tab](images/use-cases/2-test.png)
 

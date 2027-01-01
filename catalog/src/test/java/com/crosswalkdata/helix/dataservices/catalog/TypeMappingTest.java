@@ -30,9 +30,22 @@ class TypeMappingTest {
     TypeMapping.Mapped m = TypeMapping.map(new PipelineField("amount", PipelineFieldType.BIGNUMBER, -1, 4, false));
     assertEquals("DECIMAL(38,4)", m.type().sql());
     assertEquals(1, m.warnings().size());
-    m = TypeMapping.map(new PipelineField("amount", PipelineFieldType.BIGNUMBER, null, null, false));
-    assertEquals("DECIMAL(38,0)", m.type().sql());
-    assertEquals(2, m.warnings().size());
+  }
+
+  /** CWDI-658: a sum of a Group by has no scale. DECIMAL(38,0) made every value with decimals fail the query. */
+  @Test
+  void unknownScaleIsDoubleWithWarning() {
+    for (Integer length : new Integer[] {null, -1, 12}) {
+      for (Integer precision : new Integer[] {null, -1}) {
+        TypeMapping.Mapped m = TypeMapping.map(new PipelineField("NEW_MRR", PipelineFieldType.BIGNUMBER, length,
+            precision, true));
+        assertEquals("DOUBLE", m.type().sql(), "length " + length + ", precision " + precision);
+        assertEquals(1, m.warnings().size(), m.warnings().toString());
+        assertTrue(m.warnings().get(0).startsWith("NEW_MRR: the number's scale is unknown; DOUBLE is used"),
+            m.warnings().get(0));
+      }
+    }
+    assertEquals("DECIMAL(12,0)", map(PipelineFieldType.BIGNUMBER, 12, 0).sql(), "a known scale 0 stays DECIMAL");
   }
 
   @Test
