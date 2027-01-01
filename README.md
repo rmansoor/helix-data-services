@@ -82,3 +82,5 @@ The 50 M-row engine test runs only on request: `mvn -pl engine -am test -Dtest=B
 The ADBC (Python) client test also runs only on request, with a Python that has `adbc-driver-flightsql`:
 `mvn -pl flight -am test -Dtest=AdbcPythonTest -Dhds.python=/path/to/python -Dsurefire.failIfNoSpecifiedTests=false`.
 The Flight tests make their TLS certificate with the JDK's `keytool` at test time and listen on ports 7740-7799.
+
+<!-- CWDI-608 probe: docs-only change, do not merge -->
