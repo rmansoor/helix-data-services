@@ -48,7 +48,7 @@ safe defaults; see the comments in the file.
 
 | Permission | Default roles | Gives |
 |---|---|---|
-| Query data services (`dataservices.query`) | Administrator, Power User, Business Analyst | Signing in to the SQL endpoint; the driver download and connect page |
+| Query data services (`dataservices.query`) | Administrator, Power User | Signing in to the SQL endpoint; the driver download and connect page |
 | Manage data services (`dataservices.admin`) | Administrator | Changing definition files, and reading the query history |
 
 Both are declared in the plugin's manifest (`helix-plugin.json`), with their labels in five languages, their default

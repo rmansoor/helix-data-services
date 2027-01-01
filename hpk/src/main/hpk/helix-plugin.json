@@ -43,7 +43,7 @@
         "fr": "Interroger en SQL les services de données publiés depuis les outils de BI, les notebooks et les jeux de données, et télécharger le pilote JDBC Helix.",
         "zh-CN": "从 BI 工具、笔记本和数据集使用 SQL 查询已发布的数据服务，并下载 Helix JDBC 驱动程序。"
       },
-      "defaultRoles": ["Administrator", "Power User", "Business Analyst"]
+      "defaultRoles": ["Administrator", "Power User"]
     },
     {
       "id": "dataservices.admin",

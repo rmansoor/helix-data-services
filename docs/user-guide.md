@@ -48,7 +48,8 @@ Not offered yet: mapping a column to a pipeline parameter. A pipeline with param
 
 ## Who can query
 
-- You need the "Query data services" permission. By default, Administrator, Power User and Business Analyst have it.
+- You need the "Query data services" permission. By default, Administrator and Power User have it. For other roles,
+  an administrator gives "Query data services" and Execute together.
 - You see only the services whose folder you may read.
 - A query runs the pipeline as you, so you also need **Execute**. Without it, queries are refused with
   `HDS-PERMISSION`.
