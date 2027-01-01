@@ -175,6 +175,26 @@ public final class TrayServiceSources implements ServiceSources {
     }
   }
 
+  /**
+   * No worker could take the scan now (CWDI-620): the query fails with HDS-BUSY, as when admission control holds it,
+   * so the client can try again.
+   */
+  public static final class Busy extends Failed {
+    public Busy(String why) {
+      super(why);
+    }
+  }
+
+  /**
+   * The scan was refused for the querying user, such as a user without Execute whose scan would be a run of the
+   * server (CWDI-620): the query fails with HDS-PERMISSION.
+   */
+  public static final class Refused extends Failed {
+    public Refused(String why) {
+      super(why);
+    }
+  }
+
   /** Tray's rows call. */
   static final class TrayFeed implements Feed {
     private final CompletableFuture<HttpResponse<InputStream>> answer;
@@ -202,7 +222,7 @@ public final class TrayServiceSources implements ServiceSources {
       if (r.statusCode() != 200) {
         String why = refusal(r);
         cancel();
-        throw new Failed(why);
+        throw r.statusCode() == 503 ? new Busy(why) : new Failed(why);
       }
       if (!r.headers().firstValue("Content-Type").orElse("").startsWith(ARROW_STREAM)) {
         cancel();
@@ -387,6 +407,11 @@ public final class TrayServiceSources implements ServiceSources {
     }
 
     private IOException failed(Failed e) {
+      if (e instanceof Busy || e instanceof Refused) {
+        if (stats.stoppedAtNanos == 0) stats.stoppedAtNanos = System.nanoTime();
+        return new IOException((e instanceof Busy ? "HDS-BUSY" : "HDS-PERMISSION") + ": the scan of " + service + " "
+            + e.getMessage());
+      }
       if (!(e instanceof LimitReached)) return failed(e.getMessage());
       if (stats.stoppedAtNanos == 0) stats.stoppedAtNanos = System.nanoTime();
       return new IOException("HDS-ROW-LIMIT: the scan of " + service + " " + e.getMessage()

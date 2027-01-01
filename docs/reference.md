@@ -171,8 +171,9 @@ A failure after rows were sent shows at the end (run):
 - CSV and Arrow: the `Helix-Query-Status` trailer, for example `error; code=HDS-ROW-LIMIT; rows=655360; queryId=92`.
   An Arrow stream that fails is cut so readers report an error.
 
-Status codes: 400 (`HDS-SQL-*`, `HDS-REQUEST`), 403 (permission), 409 (`HDS-CANCELLED`), 422 (`HDS-ROW-LIMIT`),
-503 (`HDS-BUSY`, with `Retry-After`), 504 (`HDS-TIMEOUT`), 500 (`HDS-SCAN-FAILED`, `HDS-EXECUTE`).
+Status codes: 400 (`HDS-SQL-*`, `HDS-REQUEST`), 403 (`HDS-PERMISSION`, including a scan refused because the user
+may not run pipelines), 409 (`HDS-CANCELLED`), 422 (`HDS-ROW-LIMIT`), 503 (`HDS-BUSY`, with `Retry-After`: the
+query limits, or no free worker slot for a scan), 504 (`HDS-TIMEOUT`), 500 (`HDS-SCAN-FAILED`, `HDS-EXECUTE`).
 
 ## Arrow Flight SQL
 

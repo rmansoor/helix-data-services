@@ -234,12 +234,36 @@ class ServerRunSourcesTest {
   @Test
   void aScanThatIsntWholeFailsTheQuery() throws Exception {
     engine();
-    for (String m : List.of("refused", "busy", "limit", "miscount")) {
+    for (String m : List.of("limit", "miscount")) {
       mode = m;
       EngineException e = assertThrows(EngineException.class, () -> sql("SELECT COUNT(*) FROM orders", "alice"), m);
       assertEquals(m.equals("limit") ? "HDS-ROW-LIMIT" : "HDS-SCAN-FAILED", e.code(), m);
       assertFalse(e.getMessage().isEmpty());
     }
+  }
+
+  /**
+   * CWDI-620: a refusal with a known reason keeps its code, so the client gets 403 or a busy answer it can retry,
+   * never an internal error. The words stay the service's.
+   */
+  @Test
+  void aRefusedScanSaysWhy() throws Exception {
+    engine();
+    mode = "refused";
+    EngineException e = assertThrows(EngineException.class, () -> sql("SELECT COUNT(*) FROM orders", "alice"));
+    assertEquals("HDS-PERMISSION", e.code());
+    assertEquals("HDS-PERMISSION: the scan of main.orders was refused as a run of the server: You don't have permission to run "
+        + "pipelines.", e.getMessage());
+    assertEquals(403, DataServicesResource.status(e.code()));
+
+    mode = "busy";
+    e = assertThrows(EngineException.class, () -> sql("SELECT COUNT(*) FROM orders", "alice"));
+    assertEquals("HDS-BUSY", e.code());
+    assertEquals("HDS-BUSY: the scan of main.orders found no free worker slot: No worker can take the scan now.",
+        e.getMessage());
+    jakarta.ws.rs.core.Response r = DataServicesResource.problem(e);
+    assertEquals(503, r.getStatus());
+    assertEquals("5", r.getHeaderString("Retry-After"));
   }
 
   @Test
