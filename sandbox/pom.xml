@@ -6,7 +6,7 @@
   <parent>
     <groupId>com.crosswalkdata.helix</groupId>
     <artifactId>helix-data-services-parent</artifactId>
-    <version>0.1.2-SNAPSHOT</version>
+    <version>0.1.2</version>
   </parent>
   <artifactId>helix-data-services-sandbox</artifactId>
 
