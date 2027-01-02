@@ -11,7 +11,9 @@ import com.crosswalkdata.helix.dataservices.engine.GeneratedData;
 import com.crosswalkdata.helix.dataservices.engine.PlannedQuery;
 import com.crosswalkdata.helix.dataservices.engine.QueryContext;
 import com.crosswalkdata.helix.dataservices.engine.QueryEngine;
+import com.crosswalkdata.helix.dataservices.engine.ResultCache;
 import com.crosswalkdata.helix.dataservices.engine.RunningQuery;
+import com.crosswalkdata.helix.dataservices.engine.ServiceSources;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +22,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,10 +48,10 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  * go to {@code hds.bench.out} as JSON (one run), and the test fails when a target is missed, after writing them.
  *
  * <p>Runs only with {@code -Dhds.bench=true} (the nightly workflow). {@code hds.bench.rows} sets the big data set
- * (default 10 M rows); the small one is 1 M rows.
+ * (default 10 M rows); the small one is 1 M rows. {@code hds.bench.only=W4,W9} runs only those workloads.
  *
- * <p>Where the design measures something this setup can't (a worker's dispatch, a database's session view, the
- * result cache), the workload measures the nearest thing here and says so in its {@code note}.
+ * <p>Where the design measures something this setup can't (a worker's dispatch, a database's session view), the
+ * workload measures the nearest thing here and says so in its {@code note}.
  */
 @EnabledIfSystemProperty(named = "hds.bench", matches = "true")
 class WorkloadsBench {
@@ -56,6 +59,13 @@ class WorkloadsBench {
   private final List<Map<String, Object>> results = new ArrayList<>();
   private final long bigRows = Long.getLong("hds.bench.rows", 10_000_000L);
   private final long smallRows = Long.getLong("hds.bench.smallRows", 1_000_000L);
+  /** {@code hds.bench.only}: a comma-separated list of workloads to run (a local run of one); all when unset. */
+  private final List<String> only = Arrays.stream(System.getProperty("hds.bench.only", "").split(","))
+      .map(String::trim).filter(x -> !x.isEmpty()).toList();
+
+  private boolean selected(String id) {
+    return only.isEmpty() || only.contains(id);
+  }
 
   @Test
   void workloads() throws Exception {
@@ -67,15 +77,16 @@ class WorkloadsBench {
       run("W7", "catalog listing of 500 services", () -> w7(small));
       run("W9", "1,000 executions of one prepared statement", () -> w9(small));
       run("W8", "cancel during a long source read", () -> w8(small));
+      run("W4", "dashboard repeat query (cache hit) on " + millions(smallRows) + " rows", () -> w4(small));
     }
-    try (FlightTestSupport big = new FlightTestSupport("bench-big", bigRows, false,
-        SignInGuard.defaults(), SessionTokens.defaults())) {
-      run("W2", "selective filter on " + millions(bigRows) + " rows", () -> w2(big));
-      run("W5", "transfer of " + millions(bigRows) + " rows x 10 columns", () -> w5(big));
-      run("W3", "GROUP BY over " + millions(bigRows) + " rows with a small memory limit", () -> w3(big));
+    if (selected("W2") || selected("W3") || selected("W5")) {
+      try (FlightTestSupport big = new FlightTestSupport("bench-big", bigRows, false,
+          SignInGuard.defaults(), SessionTokens.defaults())) {
+        run("W2", "selective filter on " + millions(bigRows) + " rows", () -> w2(big));
+        run("W5", "transfer of " + millions(bigRows) + " rows x 10 columns", () -> w5(big));
+        run("W3", "GROUP BY over " + millions(bigRows) + " rows with a small memory limit", () -> w3(big));
+      }
     }
-    results.add(Map.of("id", "W4", "name", "dashboard repeat query (cache hit)", "pass", true, "skipped", true,
-        "note", "the result cache is not built yet (design 5.5); W4 starts with it"));
 
     Map<String, Object> run = new LinkedHashMap<>();
     run.put("at", Instant.now().toString());
@@ -193,6 +204,73 @@ class WorkloadsBench {
           .note("heap growth is the heap kept after collections (heapUsedGrowthMb includes garbage); design: 50 M "
               + "rows with 512 MB; nightly: " + millions(bigRows) + " rows with "
               + System.getProperty("hds.bench.w3memory", "128MB") + ", the same ratio of data to memory or more");
+    }
+  }
+
+  /**
+   * W4: a dashboard's repeat query is answered by the result cache (design 5.5): first batch < 100 ms, and the cache
+   * stays inside its disk budget. The engine reads through a {@link ResultCache} as on the server; the first run
+   * fills the entry, 20 repeats warm up, then 200 measured repeats must all be hits with no new source read.
+   */
+  private Workload w4(FlightTestSupport t) throws Exception {
+    String sql = "SELECT region, status, COUNT(*) AS n, SUM(amount) AS total FROM orders "
+        + "WHERE order_date >= DATE '2020-01-01' GROUP BY region, status ORDER BY region, status";
+    AtomicInteger opens = new AtomicInteger();
+    ServiceSources counted = (entry, request, alloc) -> {
+      opens.incrementAndGet();
+      return t.fx.sources.open(entry, request, alloc);
+    };
+    long budget = 256L << 20;
+    ResultCache.Settings settings = new ResultCache.Settings(t.dir.resolve("w4-cache"), budget, budget / 2,
+        Duration.ofMinutes(10), Duration.ofDays(1));
+    try (BufferAllocator a = new RootAllocator();
+         ResultCache cache = new ResultCache(counted, settings, a, Clock.systemUTC());
+         QueryEngine e = new QueryEngine(t.fx.catalog, cache, EngineSettings.defaults(t.dir.resolve("w4-work"))
+             .withSlots(4).withMemory("256MB", "1GB"))) {
+      long[] fill = firstBatch(e, sql, a);
+      String fillHow = lastHow;
+      long maxBytes = cache.stats().bytes();
+      for (int i = 0; i < 20; i++) firstBatch(e, sql, a); // warm-up: a dashboard's repeats come to a warm server
+      long[] first = new long[200];
+      long[] total = new long[first.length];
+      int hits = 0;
+      for (int i = 0; i < first.length; i++) {
+        long[] r = firstBatch(e, sql, a);
+        first[i] = r[0];
+        total[i] = r[1];
+        if (ResultCache.HIT.equals(lastHow)) hits++;
+        maxBytes = Math.max(maxBytes, cache.stats().bytes());
+      }
+      ResultCache.Stats s = cache.stats();
+      return new Workload()
+          .metric("firstBatchP50Ms", pct(first, 50)).metric("firstBatchP95Ms", pct(first, 95))
+          .metric("totalP95Ms", pct(total, 95)).metric("fillFirstBatchMs", fill[0] / 1e6)
+          .metric("fillTotalMs", fill[1] / 1e6).metric("repeats", first.length).metric("hits", hits)
+          .metric("firstBatchP99Ms", pct(first, 99)).metric("firstBatchMaxMs", pct(first, 100))
+          .metric("sourceOpens", opens.get()).metric("cacheMb", maxBytes / 1e6)
+          .metric("budgetMb", s.budgetBytes() / 1e6).metric("overBudget", maxBytes > s.budgetBytes() ? 1 : 0)
+          .target("firstBatchP95Ms", "<", 100).target("hits", "==", first.length).target("sourceOpens", "==", 1)
+          .target("overBudget", "==", 0)
+          .note("engine with the result cache in this JVM (no Flight round trip); first run " + fillHow
+              + ", 20 warm-up repeats, then " + first.length + " measured; generated source, so the saving on a "
+              + "worker is larger");
+    }
+  }
+
+  private String lastHow;
+
+  /** One run: nanos to the first batch and to the end; {@link #lastHow} is how the cache served the scan. */
+  private long[] firstBatch(QueryEngine e, String sql, BufferAllocator a) throws Exception {
+    long t0 = System.nanoTime();
+    try (RunningQuery q = e.execute(e.prepare(sql, QueryContext.ALL), List.of(), a, null, 0, "analyst")) {
+      ArrowReader r = q.result();
+      r.loadNextBatch();
+      long first = System.nanoTime() - t0;
+      while (r.loadNextBatch()) {
+        // drain
+      }
+      lastHow = q.historyScans().get(0).cache();
+      return new long[] {first, System.nanoTime() - t0};
     }
   }
 
@@ -374,6 +452,7 @@ class WorkloadsBench {
   }
 
   private void run(String id, String name, Body body) {
+    if (!selected(id)) return;
     Map<String, Object> r = new LinkedHashMap<>();
     r.put("id", id);
     r.put("name", name);

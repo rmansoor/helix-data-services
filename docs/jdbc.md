@@ -79,7 +79,7 @@ Server errors arrive as `SQLException` with the Helix code at the start of the m
 4. Nothing to add to `dbeaver.ini`: DBeaver 26.x already starts with `--add-opens=java.base/java.nio=ALL-UNNAMED`
    (checked with DBeaver Community 26.3.1). Older versions need it added after `-vmargs`.
 
-The driver is also offered for download on the Helix server: **Connect to Helix Data Services**
+The driver is also offered for download on the Helix server: account menu > **Connect with SQL tools**
 (`/pentaho/plugin/helix-data-services/api/v1/connect`), for users with the "Query data services" permission.
 
 ## Pipelines

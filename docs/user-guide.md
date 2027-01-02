@@ -58,8 +58,8 @@ Not offered yet: mapping a column to a pipeline parameter. A pipeline with param
 
 ## DBeaver and other Java tools (JDBC)
 
-The server offers its JDBC driver for download. In the console, open **Connect to Helix Data Services**, or download it
-with `curl` (run on the test server):
+The server offers its JDBC driver for download. In the console, open the account menu and choose **Connect with SQL
+tools**, or download it with `curl` (run on the test server):
 
 ```
 $ curl -u USER -o helix-jdbc.jar https://helix.example.com/pentaho/plugin/helix-data-services/api/v1/driver
