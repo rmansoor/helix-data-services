@@ -11,6 +11,7 @@ import com.crosswalkdata.helix.dataservices.engine.QueryContext;
 import com.crosswalkdata.helix.dataservices.engine.QueryHistory;
 import com.crosswalkdata.helix.dataservices.pushdown.KtrGraph;
 import com.crosswalkdata.helix.dataservices.pushdown.LineageAnalyzer;
+import com.crosswalkdata.helix.dataservices.pushdown.WorkerPushDown;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -47,10 +48,21 @@ final class Authoring {
   static final String TEST = "data-service-test";
   static final int MAX_TEST_ROWS = 100;
 
-  /** What the author sends: the service as the panel shows it. */
+  /**
+   * What the author sends: the service as the panel shows it. {@code parameters} and {@code columnParameters}
+   * (CWDI-622) set the pipeline's own parameters: a service parameter gives one a fixed value, a column mapping
+   * passes a query's = or IN value on that column.
+   */
   record Draft(String pipeline, String step, String project, String name, String description,
                List<PipelineField> fields, Map<String, TypeMapping.Declared> declared,
-               Map<String, List<String>> sourceFields, ServiceDefinition.Cache cache, String onRowLimit) {
+               Map<String, List<String>> sourceFields, ServiceDefinition.Cache cache, String onRowLimit,
+               List<ServiceDefinition.Parameter> parameters, List<ServiceDefinition.ColumnParameter> columnParameters) {
+
+    Draft(String pipeline, String step, String project, String name, String description, List<PipelineField> fields,
+          Map<String, TypeMapping.Declared> declared, Map<String, List<String>> sourceFields,
+          ServiceDefinition.Cache cache, String onRowLimit) {
+      this(pipeline, step, project, name, description, fields, declared, sourceFields, cache, onRowLimit, null, null);
+    }
 
     Draft(String pipeline, String step, String project, String name, String description, List<PipelineField> fields,
           Map<String, TypeMapping.Declared> declared, Map<String, List<String>> sourceFields,
@@ -59,8 +71,12 @@ final class Authoring {
     }
   }
 
-  /** The checked draft: its definition, where it would be written, and what the author should know. */
-  record Checked(ServiceDefinition definition, String path, List<String> warnings, boolean replaces) {}
+  /**
+   * The checked draft: its definition, where it would be written, and what the author should know;
+   * {@code pipelineParameters} are the saved pipeline's own parameters and their defaults, which the service may set.
+   */
+  record Checked(ServiceDefinition definition, String path, List<String> warnings, boolean replaces,
+                 Map<String, String> pipelineParameters) {}
 
   /** Runs a query on a draft (the engine). */
   interface Runner {
@@ -139,6 +155,8 @@ final class Authoring {
           : e.definition().cache();
       m.put("cache", Map.of("enabled", c.enabled(), "ttlSeconds", c.ttlSeconds()));
       m.put("onRowLimit", e.definition().cutsAtRowLimit() ? ServiceDefinition.CUT_AT_ROW_LIMIT : "fail");
+      m.put("parameters", parameters(e.definition().parameters()));
+      m.put("columnParameters", columnParameters(e.definition().columnParameters()));
       out.add(m);
     }
     out.sort(Comparator.comparing(m -> String.valueOf(m.get("name")), String.CASE_INSENSITIVE_ORDER));
@@ -331,6 +349,8 @@ final class Authoring {
     } catch (IOException e) {
       warnings.add("Nothing is pushed down: the pipeline file could not be analysed (" + e.getMessage() + ").");
     }
+    Map<String, String> pipelineParameters = pipelineParameters(file, d);
+    checkParameters(d, pipelineParameters);
     Publisher.Result r;
     try {
       r = new Publisher(store, catalog, clock).prepare(request(d, file.version(), server.currentUser(), lineage,
@@ -338,18 +358,133 @@ final class Authoring {
     } catch (PublishException e) {
       throw new Refused(400, e.code(), e.getMessage());
     }
+    checkMappedColumns(r.definition());
     List<String> all = new ArrayList<>(r.warnings());
     for (String w : warnings) if (!all.contains(w)) all.add(w);
     boolean replaces = catalog.get(r.definition().project(), r.definition().name()).isPresent();
-    return new Checked(r.definition(), r.path(), List.copyOf(all), replaces);
+    return new Checked(r.definition(), r.path(), List.copyOf(all), replaces, pipelineParameters);
+  }
+
+  /** The saved pipeline's parameters; unreadable only matters when the draft sets some. */
+  private static Map<String, String> pipelineParameters(HelixServer.PipelineFile file, Draft d) {
+    try {
+      return KtrGraph.parameters(file.content());
+    } catch (IOException e) {
+      if (isEmpty(d.parameters()) && isEmpty(d.columnParameters())) return Map.of();
+      throw new Refused(400, "HDS-PARAMETERS", "the pipeline's parameters could not be read (" + e.getMessage() + ")");
+    }
+  }
+
+  /**
+   * CWDI-622: every pipeline parameter the draft sets is declared in the saved pipeline, a column mapping's pipeline
+   * parameter is set by that column alone, and a service parameter's type and default can be passed on.
+   */
+  private static void checkParameters(Draft d, Map<String, String> declared) {
+    for (ServiceDefinition.Parameter p : d.parameters() == null ? List.<ServiceDefinition.Parameter>of()
+        : d.parameters()) {
+      String name = p.name() == null ? "" : p.name();
+      if (p.pipelineParameter() == null || p.pipelineParameter().isBlank()) {
+        throw badParameters("parameter " + name + " must name a pipeline parameter");
+      }
+      if (!declared.containsKey(p.pipelineParameter())) throw notDeclared(p.pipelineParameter(), declared);
+      if (p.type() == null) throw badParameters("parameter " + name + " needs a type");
+      if (!WorkerPushDown.settable(p.type())) {
+        throw badParameters("parameter " + name + ": a pipeline parameter can't be set from " + p.type().sql());
+      }
+      if (p.defaultValue() != null) {
+        try {
+          WorkerPushDown.checkDefault(p.type(), p.defaultValue(), name);
+        } catch (IllegalArgumentException e) {
+          throw badParameters("the default of parameter " + name + " does not fit " + p.type().sql());
+        }
+      }
+    }
+    Map<String, String> byParameter = new LinkedHashMap<>();
+    for (ServiceDefinition.ColumnParameter cp : d.columnParameters() == null
+        ? List.<ServiceDefinition.ColumnParameter>of() : d.columnParameters()) {
+      if (cp.column() == null || cp.column().isBlank()) throw badParameters("a parameter mapping needs a column");
+      if (cp.pipelineParameter() == null || cp.pipelineParameter().isBlank()) {
+        throw badParameters("the mapping for column " + cp.column() + " must name a pipeline parameter");
+      }
+      if (!declared.containsKey(cp.pipelineParameter())) throw notDeclared(cp.pipelineParameter(), declared);
+      String before = byParameter.putIfAbsent(cp.pipelineParameter(), cp.column());
+      if (before != null) {
+        throw badParameters("pipeline parameter " + cp.pipelineParameter() + " is set by two columns (" + before
+            + ", " + cp.column() + ")");
+      }
+    }
+  }
+
+  /** A mapped column's values are passed on as text: only types {@link WorkerPushDown#text} knows. */
+  private static void checkMappedColumns(ServiceDefinition def) {
+    for (ServiceDefinition.ColumnParameter cp : def.columnParameters()) {
+      for (ServiceDefinition.Column c : def.columns()) {
+        if (c.name().equals(cp.column()) && !WorkerPushDown.settable(c.type())) {
+          throw badParameters("column " + c.name() + " is " + c.type().sql() + "; a pipeline parameter can't be set "
+              + "from it");
+        }
+      }
+    }
+  }
+
+  private static Refused badParameters(String message) {
+    return new Refused(400, "HDS-PARAMETERS", message);
+  }
+
+  private static Refused notDeclared(String name, Map<String, String> declared) {
+    return badParameters("the pipeline has no parameter " + name + (declared.isEmpty() ? " (it declares none)"
+        : "; its parameters are " + String.join(", ", declared.keySet())));
+  }
+
+  private static boolean isEmpty(List<?> l) {
+    return l == null || l.isEmpty();
+  }
+
+  static List<Map<String, Object>> parameters(List<ServiceDefinition.Parameter> list) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (ServiceDefinition.Parameter p : list) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("name", p.name());
+      m.put("type", p.type() == null ? null : p.type().sql());
+      m.put("pipelineParameter", p.pipelineParameter());
+      m.put("default", p.defaultValue());
+      out.add(m);
+    }
+    return out;
+  }
+
+  static List<Map<String, Object>> columnParameters(List<ServiceDefinition.ColumnParameter> list) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (ServiceDefinition.ColumnParameter cp : list) {
+      out.add(Map.of("column", cp.column(), "pipelineParameter", cp.pipelineParameter()));
+    }
+    return out;
   }
 
   private static Publisher.Request request(Draft d, String version, String user,
                                            List<ServiceDefinition.Lineage> lineage,
                                            List<ServiceDefinition.SourcePlan> sources) {
     return new Publisher.Request(d.project(), d.name(), d.description(), d.pipeline(), version, d.step(), d.fields(),
-        d.declared() == null ? Map.of() : d.declared(), List.of(), lineage, d.cache(), user,
-        sources == null || sources.isEmpty() ? null : sources, null, d.onRowLimit());
+        d.declared() == null ? Map.of() : d.declared(), d.parameters() == null ? List.of() : d.parameters(), lineage,
+        d.cache(), user, sources == null || sources.isEmpty() ? null : sources,
+        isEmpty(d.columnParameters()) ? null : canonical(d.columnParameters(), d.fields()), d.onRowLimit());
+  }
+
+  /** Column names in mappings as the step spells them (names ignore case; the planner compares them exactly). */
+  private static List<ServiceDefinition.ColumnParameter> canonical(List<ServiceDefinition.ColumnParameter> mappings,
+                                                                  List<PipelineField> fields) {
+    List<ServiceDefinition.ColumnParameter> out = new ArrayList<>();
+    for (ServiceDefinition.ColumnParameter cp : mappings) {
+      String column = cp.column();
+      for (PipelineField f : fields == null ? List.<PipelineField>of() : fields) {
+        if (f.name() != null && column != null && f.name().equalsIgnoreCase(column)) {
+          column = f.name();
+          break;
+        }
+      }
+      out.add(new ServiceDefinition.ColumnParameter(column, cp.pipelineParameter()));
+    }
+    return out;
   }
 
   private static Refused notFound(String pipeline) {

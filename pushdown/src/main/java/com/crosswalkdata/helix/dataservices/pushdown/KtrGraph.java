@@ -171,6 +171,26 @@ public final class KtrGraph {
     return out;
   }
 
+  /**
+   * The pipeline's own parameters ({@code <info><parameters>}), by name in file order, each with its default value
+   * (null when it has none). CWDI-622: a service may only set parameters the pipeline declares.
+   */
+  public static Map<String, String> parameters(byte[] ktr) throws IOException {
+    Element root = parse(ktr).getDocumentElement();
+    if (!"transformation".equals(root.getTagName())) throw new IOException("not a pipeline file (" + root.getTagName() + ")");
+    Map<String, String> out = new LinkedHashMap<>();
+    Element info = child(root, "info");
+    Element params = info == null ? null : child(info, "parameters");
+    if (params == null) return out;
+    for (Element p : children(params, "parameter")) {
+      String name = text(p, "name");
+      if (name == null || name.isEmpty()) continue;
+      String def = text(p, "default_value");
+      out.putIfAbsent(name, def == null || def.isEmpty() ? null : def);
+    }
+    return out;
+  }
+
   private static Document parse(byte[] xml) throws IOException {
     try {
       // The JDK's own parser: a server may put an older Xerces first on the class path, which refuses the settings

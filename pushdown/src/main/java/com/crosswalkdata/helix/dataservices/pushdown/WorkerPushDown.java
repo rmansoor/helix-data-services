@@ -145,6 +145,30 @@ public final class WorkerPushDown {
     return out;
   }
 
+  /** CWDI-622: whether a value of this SQL type can be passed to a pipeline parameter (see {@link #text}). */
+  public static boolean settable(SqlType t) {
+    return switch (t.name()) {
+      case VARCHAR, BIGINT, INTEGER, SMALLINT, DOUBLE, DECIMAL, DATE, BOOLEAN -> true;
+      default -> false;
+    };
+  }
+
+  /**
+   * CWDI-622: checks a service parameter's default, as the author typed it, against its type. BOOLEAN takes true,
+   * false, Y or N.
+   *
+   * @throws IllegalArgumentException "HDS-PARAMETERS: ..." when it does not fit
+   */
+  public static void checkDefault(SqlType t, String value, String name) {
+    Object v = value;
+    if (t.name() == SqlType.Name.BOOLEAN) {
+      String u = value.trim().toUpperCase(Locale.ROOT);
+      if (u.equals("TRUE") || u.equals("Y")) v = Boolean.TRUE;
+      else if (u.equals("FALSE") || u.equals("N")) v = Boolean.FALSE;
+    }
+    text(t, v, name);
+  }
+
   static String text(SqlType t, Object v, String name) {
     if (v == null) throw new IllegalArgumentException("HDS-PARAMETERS: " + name + " cannot be NULL");
     try {

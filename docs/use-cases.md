@@ -338,8 +338,31 @@ values out of the SQL text (no quoting mistakes, no SQL injection). Push-down wo
 input, Connector input or MongoDB input with no grouping step in between; scenario 1's *Totals* step is why nothing
 is pushed there.
 
-Not offered yet: passing a query value into a **pipeline parameter** (`${...}` in the pipeline). A pipeline with
-parameters runs with their default values (CWDI-622).
+**When the pipeline has a parameter.** Say the Table input's SQL reads a pipeline parameter, `WHERE r.region =
+'${LAB_REGION}'`, and the pipeline declares `LAB_REGION` (Pipeline properties, Parameters; default `West`). Without
+more, every query runs the pipeline for West, and a query for East finds nothing. Map the column to the parameter, so
+a query's value goes to the pipeline (CWDI-622):
+
+1. Save the pipeline, open the service step, choose **Data service**.
+2. Under **Columns**, in the row `REGION`, set **Sets pipeline parameter** to `LAB_REGION`.
+3. Optional: under **Pipeline parameters**, give another parameter a **Value for this service** and its SQL type, for
+   example `FROM_DATE`, `2026-01-01`, `DATE`. Every query of this service then runs with that value. Leave it empty
+   to keep the pipeline's default.
+4. Choose **Check**. The panel says "Filters that set pipeline parameters: REGION → ${LAB_REGION}".
+5. Choose **Publish** and confirm.
+
+A query with `REGION = 'West'` (or `REGION IN ('West', 'East')`, passed as `West,East`) now runs the pipeline with
+`LAB_REGION` set to that value. `POST /explain` shows it:
+
+```
+   pushed filters: [REGION = 'West']
+   pipeline parameters: {LAB_REGION=[West]}
+```
+
+A query with no `=` or `IN` on `REGION` runs with the parameter's default, so it sees West only. Helix also applies
+the query's own filter to the rows the pipeline returns. Check and Publish refuse a parameter the saved pipeline does
+not declare, a column the service does not have, two columns for one parameter, and a value that does not fit its
+type (`HDS-PARAMETERS`).
 
 ---
 
