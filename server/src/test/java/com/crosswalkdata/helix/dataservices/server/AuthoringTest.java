@@ -302,4 +302,102 @@ class AuthoringTest {
     refused(r, 500, "HDS-INTERNAL");
     assertFalse(String.valueOf(r.getEntity()).contains("repository internals"));
   }
+
+  // ------------------------------------------------------------------ CWDI-622: parameters and mappings
+
+  static final String KTR_WITH_PARAMETERS = KTR.replace("<transformation>", "<transformation><info><parameters>"
+      + "<parameter><name>REGION</name><default_value>EU</default_value><description/></parameter>"
+      + "<parameter><name>SINCE</name><default_value/><description/></parameter>"
+      + "</parameters></info>");
+
+  static final String WITH_PARAMETERS = DRAFT
+      + ",\"parameters\":[{\"name\":\"since\",\"type\":\"DATE\",\"pipelineParameter\":\"SINCE\","
+      + "\"default\":\"2026-01-01\"}],"
+      + "\"columnParameters\":[{\"column\":\"REGION\",\"pipelineParameter\":\"REGION\"}]";
+
+  void parameterisedPipeline() {
+    server.pipelines.put(PIPELINE, new HelixServer.PipelineFile(PIPELINE, "1.5",
+        KTR_WITH_PARAMETERS.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  @Test
+  void checkListsThePipelinesParametersAndTheDraftsMappings() throws Exception {
+    JsonNode plain = ok(server.asUser("ann", () -> resource.check(DRAFT + "}")));
+    assertEquals(0, plain.path("pipelineParameters").size());
+    assertEquals(0, plain.path("columnParameters").size());
+
+    parameterisedPipeline();
+    JsonNode c = ok(server.asUser("ann", () -> resource.check(WITH_PARAMETERS + "}")));
+    assertEquals("REGION", c.path("pipelineParameters").get(0).path("name").asText(), c.toString());
+    assertEquals("EU", c.path("pipelineParameters").get(0).path("default").asText());
+    assertTrue(c.path("pipelineParameters").get(1).path("default").isNull(), "SINCE has no default");
+    assertEquals("region", c.path("columnParameters").get(0).path("column").asText(),
+        "the column as the step spells it");
+    assertEquals("REGION", c.path("columnParameters").get(0).path("pipelineParameter").asText());
+    assertEquals("since", c.path("parameters").get(0).path("name").asText());
+    assertEquals("DATE", c.path("parameters").get(0).path("type").asText());
+    assertEquals("2026-01-01", c.path("parameters").get(0).path("default").asText());
+  }
+
+  @Test
+  void publishStoresParametersAndMappingsAndAColumnFilterSetsThePipelineParameter() throws Exception {
+    parameterisedPipeline();
+    ok(server.asUser("admin", () -> resource.publish(WITH_PARAMETERS + ",\"confirm\":true}")));
+    var def = catalog.get("sales", "orders").orElseThrow().definition();
+    assertEquals(List.of(new com.crosswalkdata.helix.dataservices.catalog.ServiceDefinition.ColumnParameter("region",
+        "REGION")), def.columnParameters());
+    assertEquals("SINCE", def.parameters().get(0).pipelineParameter());
+
+    JsonNode listed = ok(server.asUser("admin", () -> resource.services(PIPELINE))).path("services").get(0);
+    assertEquals("REGION", listed.path("columnParameters").get(0).path("pipelineParameter").asText(),
+        "the panel shows the mappings again");
+    assertEquals("since", listed.path("parameters").get(0).path("name").asText());
+
+    // what a query then passes to the pipeline: the service parameter's value and the filtered column's value
+    try (var engine = new com.crosswalkdata.helix.dataservices.engine.QueryEngine(catalog, (e, r, a) -> {
+      throw new AssertionError("planning opens no source");
+    }, com.crosswalkdata.helix.dataservices.engine.EngineSettings.defaults(dir.resolve("work")))) {
+      var plan = engine.prepare("SELECT order_id FROM sales.orders WHERE region = 'West'", QueryContext.ALL);
+      var request = plan.scans().get(0).request();
+      assertEquals(Map.of("REGION", List.of("West")), request.parameters());
+      assertEquals(Map.of("SINCE", "2026-01-01", "REGION", "West"),
+          com.crosswalkdata.helix.dataservices.pushdown.WorkerPushDown.plan(def, request).parameterValues());
+      var unfiltered = engine.prepare("SELECT order_id FROM sales.orders", QueryContext.ALL).scans().get(0).request();
+      assertEquals(Map.of("SINCE", "2026-01-01"),
+          com.crosswalkdata.helix.dataservices.pushdown.WorkerPushDown.plan(def, unfiltered).parameterValues(),
+          "without a filter on region the pipeline's own default applies");
+    }
+  }
+
+  @Test
+  void parametersAndMappingsAreChecked() throws Exception {
+    // the pipeline declares no parameters
+    JsonNode none = refused(server.asUser("ann", () -> resource.check(WITH_PARAMETERS + "}")), 400, "HDS-PARAMETERS");
+    assertTrue(none.path("message").asText().contains("declares none"), none.toString());
+
+    parameterisedPipeline();
+    String[][] bad = {
+        {"\"pipelineParameter\":\"SINCE\"", "\"pipelineParameter\":\"UNTIL\"", "no parameter UNTIL"},
+        {"{\"column\":\"REGION\",\"pipelineParameter\":\"REGION\"}",
+            "{\"column\":\"REGION\",\"pipelineParameter\":\"TO\"}", "no parameter TO"},
+        {"{\"column\":\"REGION\"", "{\"column\":\"country\"", "unknown column country"},
+        {"{\"column\":\"REGION\",\"pipelineParameter\":\"REGION\"}",
+            "{\"column\":\"REGION\",\"pipelineParameter\":\"REGION\"},"
+                + "{\"column\":\"order_id\",\"pipelineParameter\":\"REGION\"}", "set by two columns"},
+        {"\"default\":\"2026-01-01\"", "\"default\":\"yesterday\"", "does not fit DATE"},
+        {"\"type\":\"DATE\"", "\"type\":\"TIMESTAMP\"", "can't be set from TIMESTAMP"},
+    };
+    for (String[] b : bad) {
+      String draft = WITH_PARAMETERS.replace(b[0], b[1]);
+      assertNotEquals(WITH_PARAMETERS, draft, b[0]);
+      JsonNode r = refused(server.asUser("admin", () -> resource.publish(draft + ",\"confirm\":true}")), 400,
+          "HDS-PARAMETERS");
+      assertTrue(r.path("message").asText().contains(b[2]), b[2] + ": " + r);
+    }
+    refused(server.asUser("ann", () -> resource.check(WITH_PARAMETERS.replace("\"DATE\"", "\"BLOB\"") + "}")),
+        400, "HDS-REQUEST");
+    refused(server.asUser("ann", () -> resource.check(WITH_PARAMETERS.replace("\"since\"", "\"1since\"") + "}")),
+        400, "HDS-NAME");
+    assertTrue(catalog.list(null, null, e -> true).isEmpty());
+  }
 }

@@ -2,6 +2,7 @@ package com.crosswalkdata.helix.dataservices.server;
 
 import com.crosswalkdata.helix.dataservices.catalog.PipelineField;
 import com.crosswalkdata.helix.dataservices.catalog.ServiceDefinition;
+import com.crosswalkdata.helix.dataservices.catalog.SqlType;
 import com.crosswalkdata.helix.dataservices.catalog.TypeMapping;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -91,6 +92,16 @@ public class DataServicesAuthoringResource {
       m.put("lineage", c.definition().lineage());
       m.put("pushDown", c.definition().sources());
       m.put("warnings", c.warnings());
+      m.put("parameters", Authoring.parameters(c.definition().parameters()));
+      m.put("columnParameters", Authoring.columnParameters(c.definition().columnParameters()));
+      List<Map<String, Object>> declared = new ArrayList<>();
+      c.pipelineParameters().forEach((k, v) -> {
+        Map<String, Object> pm = new LinkedHashMap<>();
+        pm.put("name", k);
+        pm.put("default", v);
+        declared.add(pm);
+      });
+      m.put("pipelineParameters", declared);
       int slash = c.path().lastIndexOf('/');
       m.put("sharing", Map.of("folder", slash <= 0 ? "/" : c.path().substring(0, slash),
           "note", "the service takes the sharing of the pipeline's folder"));
@@ -241,10 +252,30 @@ public class DataServicesAuthoringResource {
         ? new ServiceDefinition.Cache(n.path("cache").path("enabled").asBoolean(false),
             n.path("cache").path("ttlSeconds").asLong(0))
         : null;
+    List<ServiceDefinition.Parameter> parameters = new ArrayList<>();
+    for (JsonNode p : n.path("parameters")) {
+      String name = p.path("name").asText(null);
+      SqlType type = null;
+      if (p.hasNonNull("type")) {
+        try {
+          type = SqlType.parse(p.path("type").asText());
+        } catch (RuntimeException x) {
+          throw new BadRequest("unknown SQL type " + p.path("type").asText() + " for parameter " + name);
+        }
+      }
+      String def = p.hasNonNull("default") && !p.path("default").asText().isEmpty() ? p.path("default").asText()
+          : null;
+      parameters.add(new ServiceDefinition.Parameter(name, type, p.path("pipelineParameter").asText(null), def));
+    }
+    List<ServiceDefinition.ColumnParameter> columnParameters = new ArrayList<>();
+    for (JsonNode m : n.path("columnParameters")) {
+      columnParameters.add(new ServiceDefinition.ColumnParameter(m.path("column").asText(null),
+          m.path("pipelineParameter").asText(null)));
+    }
     return new Authoring.Draft(n.path("pipeline").asText(null), n.path("step").asText(null),
         n.path("project").asText(null), n.path("name").asText(null),
         n.hasNonNull("description") ? n.path("description").asText() : null, fields, declared, sources, cache,
-        n.hasNonNull("onRowLimit") ? n.path("onRowLimit").asText() : null);
+        n.hasNonNull("onRowLimit") ? n.path("onRowLimit").asText() : null, parameters, columnParameters);
   }
 
   static PipelineField.PipelineFieldType fieldType(String t) {

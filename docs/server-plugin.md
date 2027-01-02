@@ -219,12 +219,20 @@ push-down analysis reads the saved pipeline file itself (`KtrGraph`, plain XML w
 |---|---|---|
 | `GET status` | Query data services | what the panel may offer: test, publish, projects |
 | `GET services?pipeline=` | read access to the pipeline | the services published from it, for the step badges, each with its `cache` setting (`enabled`, `ttlSeconds`) |
-| `POST check` | write access to the pipeline | columns with SQL types, lineage, the push-down plan and warnings; writes nothing |
+| `POST check` | write access to the pipeline | columns with SQL types, lineage, the push-down plan and warnings, the draft's `parameters` and `columnParameters`, and the saved pipeline's own `pipelineParameters`; writes nothing |
 | `POST test` (`sql`, `maxRows` up to 100) | Query data services, Execute, write access | runs the SQL on the draft, which only this query sees; rows, EXPLAIN, plan/queue/run times, rows read and returned; audited as `data-service-test` with a hash of the SQL |
 | `POST publish` (`confirm`) | Manage data services, write access | without `confirm`: the warnings only; with it: writes the definition, audited as `data-service-publish` |
 | `POST unpublish?project=&name=` | Manage data services, write access to its pipeline | deletes the definition file |
 | `GET usage?project=&name=&days=` | Manage data services, or the service's publisher | queries per day, p50/p95, top callers, errors, and the cache hit rate: scans served from the cache (`hit`, `shared`) over scans it could serve (null when none) |
 | `POST cache/clear?project=&name=` | Manage data services, or the service's publisher | drops the service's cached scans; audited as `data-service-cache-clear` |
+
+Pipeline parameters (CWDI-622): a draft may carry `parameters` (`[{"name","type","pipelineParameter","default"}]`:
+a fixed, typed value for a pipeline parameter) and `columnParameters` (`[{"column","pipelineParameter"}]`: a query's
+`=` or `IN` value on the column sets the pipeline parameter). The pipeline parameter must be declared in the saved
+pipeline (`<info><parameters>`), the column must be a column of the service, one column per pipeline parameter, the
+type must be one a parameter can take (VARCHAR, INTEGER, BIGINT, SMALLINT, DECIMAL, DOUBLE, DATE, BOOLEAN) and the
+default must fit it; anything else is refused with `HDS-PARAMETERS`. `GET services` returns both lists for each
+service.
 
 A draft is never in the catalog, never in the plan cache and never visible to Flight SQL, JDBC or the REST queries:
 only this path passes it to the engine, for one query (`QueryContext.withDraft`).

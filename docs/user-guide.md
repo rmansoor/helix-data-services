@@ -44,9 +44,16 @@ Options when you publish:
 - **Result cache**: on or off, and how long results are kept.
 - **When the scan reaches the row limit**: fail the query (the default), or return the rows up to the limit with a
   warning. See [Row limits](#row-limits).
+- **Pipeline parameters** (shown only when the pipeline has parameters; CWDI-622):
+  - Under **Columns**, **Sets pipeline parameter** maps a column to one of the pipeline's parameters. A query with
+    `=` or `IN` on that column passes its value to the parameter (`IN` values are joined with commas). Without such a
+    filter the parameter keeps its default. Each parameter can be set by one column.
+  - Under **Pipeline parameters**, **Value for this service** gives a parameter a fixed value, with its SQL type, for
+    every query of this service. Leave it empty to keep the pipeline's default.
 
-Not offered yet: mapping a column to a pipeline parameter. A pipeline with parameters runs with their default values
-(CWDI-622).
+  Check and Publish refuse a parameter the saved pipeline does not declare, a column the service does not have, and a
+  value that does not fit its type (`HDS-PARAMETERS`). After **Check**, the panel lists the mappings, for example
+  "Filters that set pipeline parameters: REGION → ${REGION}". `POST /explain` shows them as `pipeline parameters:`.
 
 ## Who can query
 
