@@ -1,5 +1,6 @@
 package com.crosswalkdata.helix.dataservices.server;
 
+import com.crosswalkdata.platform.access.PlatformAccess;
 import com.crosswalkdata.helix.dataservices.catalog.ServiceCatalog;
 import com.crosswalkdata.helix.dataservices.catalog.ServiceDefinition;
 import com.crosswalkdata.helix.dataservices.engine.ArrowTypes;
@@ -58,7 +59,7 @@ final class ServerRunSources implements ServiceSources {
   /** The server's service, when it has one this plugin can use. */
   static ServerRunScans offered() {
     try {
-      ServerRunScans s = org.pentaho.platform.engine.core.system.PentahoSystem.get(ServerRunScans.class, null);
+      ServerRunScans s = PlatformAccess.get(ServerRunScans.class, null);
       return s != null && s.version() == ServerRunScans.VERSION ? s : null;
     } catch (RuntimeException | LinkageError e) {
       return null;

@@ -1,7 +1,7 @@
 package com.crosswalkdata.helix.dataservices.server;
 
+import com.crosswalkdata.platform.access.PlatformAccess;
 import org.pentaho.platform.api.engine.IPentahoSession;
-import org.pentaho.platform.engine.core.system.PentahoSessionHolder;
 import org.pentaho.platform.engine.core.system.StandaloneSession;
 import com.crosswalkdata.helix.dataservices.catalog.DefinitionStore;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,8 +27,6 @@ import org.pentaho.platform.api.repository2.unified.RepositoryFile;
 import org.pentaho.platform.api.repository2.unified.RepositoryFileTree;
 import org.pentaho.platform.api.repository2.unified.RepositoryRequest;
 import org.pentaho.platform.api.repository2.unified.data.simple.SimpleRepositoryFileData;
-import org.pentaho.platform.engine.core.system.PentahoSystem;
-import org.pentaho.platform.engine.security.SecurityHelper;
 import com.crosswalkdata.platform.security.tokens.AccessToken;
 import com.crosswalkdata.platform.security.tokens.AccessTokenStore;
 import com.crosswalkdata.platform.security.tokens.RepositoryAccessTokenPersistence;
@@ -58,7 +56,7 @@ final class PentahoHelixServer implements HelixServer {
   private volatile AccessTokenStore tokens;
 
   PentahoHelixServer() {
-    folder = Path.of(PentahoSystem.getApplicationContext().getSolutionPath("system/" + PLUGIN_ID));
+    folder = Path.of(PlatformAccess.applicationContext().getSolutionPath("system/" + PLUGIN_ID));
   }
 
   @Override
@@ -68,12 +66,12 @@ final class PentahoHelixServer implements HelixServer {
 
   @Override
   public <T> T asSystem(Callable<T> work) throws Exception {
-    return SecurityHelper.getInstance().runAsSystem(work);
+    return PlatformAccess.security().runAsSystem(work);
   }
 
   @Override
   public <T> T asUser(String user, Callable<T> work) throws Exception {
-    return SecurityHelper.getInstance().runAsUser(user, work);
+    return PlatformAccess.security().runAsUser(user, work);
   }
 
   /**
@@ -87,13 +85,13 @@ final class PentahoHelixServer implements HelixServer {
   public boolean isAllowed(String permission) {
     try {
       com.crosswalkdata.helix.permissions.PermissionService service =
-          PentahoSystem.get(com.crosswalkdata.helix.permissions.PermissionService.class);
+          PlatformAccess.get(com.crosswalkdata.helix.permissions.PermissionService.class);
       if (service != null) return service.isAllowed(permission);
     } catch (RuntimeException | LinkageError e) {
       // a server without plugin-declared permissions: ask the policy below
     }
     try {
-      IAuthorizationPolicy policy = PentahoSystem.get(IAuthorizationPolicy.class);
+      IAuthorizationPolicy policy = PlatformAccess.get(IAuthorizationPolicy.class);
       return policy != null && policy.isAllowed(permission);
     } catch (RuntimeException e) {
       return false;
@@ -105,7 +103,7 @@ final class PentahoHelixServer implements HelixServer {
 
   @Override
   public Optional<PipelineFile> pipelineFile(String path) throws IOException {
-    IUnifiedRepository repo = PentahoSystem.get(IUnifiedRepository.class);
+    IUnifiedRepository repo = PlatformAccess.get(IUnifiedRepository.class);
     if (repo == null || path == null || !path.startsWith("/")) return Optional.empty();
     RepositoryFile f;
     try {
@@ -140,7 +138,7 @@ final class PentahoHelixServer implements HelixServer {
   @Override
   public boolean mayWrite(String path) {
     try {
-      IUnifiedRepository repo = PentahoSystem.get(IUnifiedRepository.class);
+      IUnifiedRepository repo = PlatformAccess.get(IUnifiedRepository.class);
       return repo != null && path != null && repo.hasAccess(path,
           java.util.EnumSet.of(org.pentaho.platform.api.repository2.unified.RepositoryFilePermission.WRITE));
     } catch (RuntimeException e) {
@@ -150,14 +148,14 @@ final class PentahoHelixServer implements HelixServer {
 
   @Override
   public String currentUser() {
-    IPentahoSession session = PentahoSessionHolder.getSession();
+    IPentahoSession session = PlatformAccess.session();
     return session == null ? null : session.getName();
   }
 
   @Override
   public void audit(String type, AuditOutcome outcome, String actor, String target, String detail) {
     try {
-      com.crosswalkdata.platform.api.audit.IAuditLog log = PentahoSystem.get(com.crosswalkdata.platform.api.audit.IAuditLog.class);
+      com.crosswalkdata.platform.api.audit.IAuditLog log = PlatformAccess.get(com.crosswalkdata.platform.api.audit.IAuditLog.class);
       com.crosswalkdata.platform.api.audit.AuditEvent event = com.crosswalkdata.platform.api.audit.AuditEvent.of(type)
           .outcome(com.crosswalkdata.platform.api.audit.AuditEvent.Outcome.valueOf(outcome.name()))
           .actor(actor).target(target).detail(detail).build();
@@ -170,12 +168,13 @@ final class PentahoHelixServer implements HelixServer {
 
   @Override
   public boolean canRead(String path) {
-    IUnifiedRepository repo = PentahoSystem.get(IUnifiedRepository.class);
+    IUnifiedRepository repo = PlatformAccess.get(IUnifiedRepository.class);
     return repo != null && repo.getFile(path) != null; // the repository hides what the current user may not read
   }
 
   @Override
   public String decrypt(String value) {
+    // TODO CWBA-1290: PasswordHelper is a core class; look up IPasswordService instead.
     return value == null ? null : new PasswordHelper().getPassword(value);
   }
 
@@ -188,15 +187,16 @@ final class PentahoHelixServer implements HelixServer {
    */
   @Override
   public Optional<SignedIn> signIn(String user, String password, String address) {
-    ProviderManager manager = PentahoSystem.get(ProviderManager.class, "authenticationManager", null);
+    ProviderManager manager = PlatformAccess.get(ProviderManager.class, "authenticationManager", null);
     if (manager == null) return Optional.empty();
     RequestAttributes before = RequestContextHolder.getRequestAttributes();
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(basicRequestFrom(address)));
     // The server's sign-in listeners write to the thread's session. A Flight thread may hold a session that has
     // ended (inherited from the thread that started it), so each check gets a fresh one, dropped afterwards.
-    IPentahoSession sessionBefore = PentahoSessionHolder.getSession();
+    IPentahoSession sessionBefore = PlatformAccess.session();
+    // TODO CWBA-1290: StandaloneSession is a core class; build the session through an api interface instead.
     StandaloneSession session = new StandaloneSession("helix-data-services sign-in");
-    PentahoSessionHolder.setSession(session);
+    PlatformAccess.setSession(session);
     try {
       Authentication a = manager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(user, password));
       if (a == null || !a.isAuthenticated()) return Optional.empty();
@@ -205,7 +205,7 @@ final class PentahoHelixServer implements HelixServer {
     } catch (AuthenticationException e) {
       return Optional.empty();
     } finally {
-      PentahoSessionHolder.setSession(sessionBefore);
+      PlatformAccess.setSession(sessionBefore);
       session.destroy();
       if (before == null) RequestContextHolder.resetRequestAttributes();
       else RequestContextHolder.setRequestAttributes(before);
@@ -263,7 +263,7 @@ final class PentahoHelixServer implements HelixServer {
   private AccessTokenStore tokens() {
     AccessTokenStore t = tokens;
     if (t == null) {
-      Path sso = Path.of(PentahoSystem.getApplicationContext().getSolutionPath(TOKENS_SYSTEM));
+      Path sso = Path.of(PlatformAccess.applicationContext().getSolutionPath(TOKENS_SYSTEM));
       if (!Files.isDirectory(sso)) return null;
       synchronized (this) {
         if (tokens == null) tokens = new AccessTokenStore(new RepositoryAccessTokenPersistence(TOKENS, TOKENS_SYSTEM));
@@ -279,7 +279,7 @@ final class PentahoHelixServer implements HelixServer {
   public RepositoryDefinitionStore.Repository repository() {
     return new RepositoryDefinitionStore.Repository() {
       private IUnifiedRepository repo() {
-        IUnifiedRepository r = PentahoSystem.get(IUnifiedRepository.class);
+        IUnifiedRepository r = PlatformAccess.get(IUnifiedRepository.class);
         if (r == null) throw new IllegalStateException("the repository is not available");
         return r;
       }
@@ -354,7 +354,7 @@ final class PentahoHelixServer implements HelixServer {
     String name = path.toLowerCase(java.util.Locale.ROOT).endsWith(".kjb") ? "PDIJobStreamConverter"
         : "PDITransformationStreamConverter";
     try {
-      return PentahoSystem.get(Converter.class, null, java.util.Map.of("name", name));
+      return PlatformAccess.get(Converter.class, null, java.util.Map.of("name", name));
     } catch (RuntimeException e) {
       return null;
     }
