@@ -67,3 +67,12 @@ Set **dry-run** to run everything except the publishing: the version check, `bui
 its check. No commit, tag, push, deploy or release is made; the package, its `.sha256` and the SBOM stay as the run's
 artifact for 7 days. Use it after a change to the release workflow or to the signing setup. A dry run on `main` signs
 (the role trusts `main`); from another branch it is checked unsigned, because the role would refuse.
+
+## Version from the bump labels and approval (CWBA-1312)
+Started without a version, the release workflow takes the last release tag and raises it by the highest `bump:*` label of the
+pull requests merged since (`scripts/next-version.sh`; `bump:none` never produces a version; a merged PR without exactly one
+bump label stops a real release). The dry run prints that version in its summary and then builds, signs and checks as before.
+A real run checks first that the GitHub environment `release` exists and has a required reviewer (the owner creates it),
+builds, and then waits at the `approve` job until the reviewer approves; signing, the push and the deploy come after.
+The release commits are pushed over SSH with the release deploy key (`RELEASE_DEPLOY_KEY`), which the "required checks"
+ruleset lets bypass. Pass `version` to release a specific version.
